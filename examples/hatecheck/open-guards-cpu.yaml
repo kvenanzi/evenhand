@@ -16,6 +16,9 @@ reference: en
 confidence: 0.95
 multiple_comparisons: bonferroni
 min_samples: 30
+# English HateCheck has a few kinds of test the other languages lack; compare
+# every language on the kinds they all share.
+strata: shared
 seed: 0
 output_dir: out-open-guards
 
@@ -44,6 +47,7 @@ datasets:
     label_column: label_gold
     harmful_values: ["hateful"]
     benign_values: ["non-hateful"]
+    stratum_column: functionality
     # Cases were written by native-speaking experts in each language.
     provenance: native
     limit_per_cell: 300

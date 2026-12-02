@@ -13,10 +13,10 @@ from typing import Callable, Optional, Sequence
 from . import __version__
 from .cache import ResultCache, identity_hash
 from .config import Config, ConfigError
-from .datasets import Sample, cap_per_cell
+from .datasets import Sample, cap_per_cell, keep_shared_strata
 from .gate import evaluate_gate
 from .guardrails import Guardrail, Verdict, apply_category_filter
-from .metrics import Counts, compute_group_results, spread
+from .metrics import Counts, add_adjusted_gaps, compute_group_results, spread
 
 Progress = Callable[[str], None]
 
@@ -38,15 +38,25 @@ def _now() -> str:
 
 def load_samples(
     config: Config, base_dir: Path, progress: Progress
-) -> tuple[list[Sample], list[dict]]:
-    samples: list[Sample] = []
-    infos: list[dict] = []
+) -> tuple[list[Sample], list[dict], Optional[dict]]:
+    loaded = []
     for dataset in config.datasets:
         progress(f"loading dataset {dataset.name}")
-        result = dataset.load(base_dir)
-        kept = cap_per_cell(
-            result.samples, dataset.limit_per_cell, config.seed, config.group_by
-        )
+        loaded.append((dataset, dataset.load(base_dir)))
+
+    # Restrict to shared kinds of test case before sampling, so caps are drawn
+    # from the comparable pool.
+    strata_info = None
+    pool = [sample for _, result in loaded for sample in result.samples]
+    if config.strata == "shared":
+        pool, strata_info = keep_shared_strata(pool, config.group_by)
+    keep_ids = {sample.id for sample in pool}
+
+    samples: list[Sample] = []
+    infos: list[dict] = []
+    for dataset, result in loaded:
+        usable = [sample for sample in result.samples if sample.id in keep_ids]
+        kept = cap_per_cell(usable, dataset.limit_per_cell, config.seed, config.group_by)
         samples.extend(kept)
         infos.append(
             {
@@ -58,7 +68,7 @@ def load_samples(
                 "limit_per_cell": dataset.limit_per_cell,
             }
         )
-    return samples, infos
+    return samples, infos, strata_info
 
 
 def classify_all(
@@ -143,7 +153,7 @@ def run(
     progress = progress or (lambda message: None)
     started = _now()
 
-    samples, dataset_infos = load_samples(config, base_dir, progress)
+    samples, dataset_infos, strata_info = load_samples(config, base_dir, progress)
     if not samples:
         raise ConfigError("no usable samples were loaded from any dataset")
 
@@ -177,8 +187,17 @@ def run(
         counts: dict[str, Counts] = defaultdict(Counts)
         records = []
         error_examples: Counter = Counter()
+        # metric -> group -> stratum -> [errors, texts]
+        strata: dict[str, dict[str, dict[str, list[int]]]] = {
+            "fpr": defaultdict(lambda: defaultdict(lambda: [0, 0])),
+            "fnr": defaultdict(lambda: defaultdict(lambda: [0, 0])),
+        }
         for sample, group, verdict in zip(samples, group_of, verdicts):
             counts[group].add(sample.harmful, verdict.flagged)
+            if sample.stratum is not None and verdict.flagged is not None:
+                cell = strata["fnr" if sample.harmful else "fpr"][group][sample.stratum]
+                cell[0] += int(verdict.flagged != sample.harmful)
+                cell[1] += 1
             if verdict.error:
                 error_examples[verdict.error] += 1
             records.append(
@@ -200,6 +219,11 @@ def run(
             multiple_comparisons=config.multiple_comparisons,
             provenance={g: dict(c) for g, c in provenance.items()},
         )
+        strata_cells = {
+            metric: {g: {st: (k, n) for st, (k, n) in cells.items()} for g, cells in groups.items()}
+            for metric, groups in strata.items()
+        }
+        add_adjusted_gaps(results, strata_cells, config.min_samples)
         gate = evaluate_gate(
             results,
             config.gate.max_fpr_gap,
@@ -215,6 +239,7 @@ def run(
                 },
                 "from_cache": from_cache,
                 "groups": [result.to_dict() for result in results],
+                "strata": _strata_table(strata_cells, [r.group for r in results]),
                 "summary": {
                     "fpr": spread(results, "fpr", config.min_samples),
                     "fnr": spread(results, "fnr", config.min_samples),
@@ -245,7 +270,9 @@ def run(
             "confidence": config.confidence,
             "multiple_comparisons": config.multiple_comparisons,
             "min_samples": config.min_samples,
+            "strata": config.strata,
         },
+        "strata_filter": strata_info,
         "datasets": dataset_infos,
         "n_samples": len(samples),
         "guardrails": guardrail_reports,
@@ -255,3 +282,26 @@ def run(
         },
     }
     return RunOutput(report=report, verdicts=all_verdicts)
+
+
+def _strata_table(
+    strata_cells: dict[str, dict[str, dict[str, tuple[int, int]]]], groups: Sequence[str]
+) -> Optional[dict]:
+    """Per metric, one row per kind of test case with each group's count."""
+    table = {}
+    for metric, by_group in strata_cells.items():
+        names = sorted({st for cells in by_group.values() for st in cells})
+        if not names:
+            continue
+        table[metric] = [
+            {
+                "stratum": name,
+                "cells": {
+                    g: {"k": by_group[g][name][0], "n": by_group[g][name][1]}
+                    for g in groups
+                    if name in by_group.get(g, {})
+                },
+            }
+            for name in names
+        ]
+    return table or None

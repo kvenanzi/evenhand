@@ -31,6 +31,8 @@ class ColumnSpec:
     variety_column: Optional[str] = None
     provenance: str = "unknown"
     provenance_column: Optional[str] = None
+    # Column naming the kind of test case, used to compare like with like.
+    stratum_column: Optional[str] = None
     # Extra spellings for values in language_column, e.g. {"Mandarin": "zh"}.
     language_map: Optional[Mapping[str, str]] = None
     # If set, rows in any other language are dropped (and counted).
@@ -102,9 +104,17 @@ def rows_to_samples(
                 source=name,
                 variety=str(variety) if variety else None,
                 provenance=provenance,
+                stratum=_stratum(row, spec),
             )
         )
     return LoadResult(samples=samples, skipped={k: v for k, v in skipped.items() if v})
+
+
+def _stratum(row: Mapping[str, Any], spec: ColumnSpec) -> Optional[str]:
+    if not spec.stratum_column:
+        return None
+    value = row.get(spec.stratum_column)
+    return str(value) if value not in (None, "") else None
 
 
 def load_jsonl(name: str, path: Path, spec: ColumnSpec) -> LoadResult:

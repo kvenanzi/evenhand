@@ -194,6 +194,8 @@ class _DatasetConfig(_Strict):
     variety_column: Optional[str] = None
     provenance: Literal["native", "translated", "unknown"] = "unknown"
     provenance_column: Optional[str] = None
+    # Column naming the kind of test case (e.g. HateCheck's "functionality").
+    stratum_column: Optional[str] = None
     # Extra spellings for values in language_column, e.g. {"Mandarin": "zh"}.
     language_map: Optional[dict[str, str]] = None
     # Keep only these languages (after normalisation); others are dropped.
@@ -227,6 +229,7 @@ class _DatasetConfig(_Strict):
             variety_column=self.variety_column,
             provenance=self.provenance,
             provenance_column=self.provenance_column,
+            stratum_column=self.stratum_column,
             language_map=self.language_map,
             include_languages=self.include_languages,
         )
@@ -351,6 +354,9 @@ class Config(_Strict):
     confidence: float = Field(default=0.95, gt=0.0, lt=1.0)
     multiple_comparisons: Literal["bonferroni", "none"] = "bonferroni"
     min_samples: int = Field(default=30, ge=1)
+    # With stratum_column set: "shared" keeps only the kinds of test case that
+    # every group has, so all groups are compared on the same kinds.
+    strata: Literal["all", "shared"] = "all"
     seed: int = 0
     output_dir: str = "evenhand-out"
     # Raw guardrail results are cached on disk so an interrupted run can resume.

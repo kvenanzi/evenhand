@@ -82,6 +82,20 @@ class Gap:
 
 
 @dataclass
+class AdjustedGap:
+    """A gap recomputed as if the group had the reference group's mix of test
+    kinds. Uses only the kinds both groups have. The interval is approximate
+    (normal, with an Agresti-Coull variance per kind)."""
+
+    gap: float
+    ci_low: float
+    ci_high: float
+    significant: bool
+    confidence: float
+    n_strata: int
+
+
+@dataclass
 class Counts:
     """Confusion counts for one group. `errors` are texts with no verdict."""
 
@@ -125,6 +139,8 @@ class GroupResult:
     fnr: Rate
     fpr_gap: Optional[Gap] = None
     fnr_gap: Optional[Gap] = None
+    fpr_adjusted_gap: Optional[AdjustedGap] = None
+    fnr_adjusted_gap: Optional[AdjustedGap] = None
     provenance: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -243,3 +259,69 @@ def spread(results: list[GroupResult], metric: str, min_samples: int) -> Optiona
         "worst_group": worst[1],
         "worst_rate": worst[0],
     }
+
+
+# cells: stratum -> (errors, texts) for one group and one metric
+StratumCells = dict[str, tuple[int, int]]
+
+
+def adjusted_gap(
+    group: StratumCells,
+    reference: StratumCells,
+    confidence: float,
+    min_samples: int,
+) -> Optional[AdjustedGap]:
+    """Gap between a group and the reference, standardised to the reference's
+    mix of strata over the strata both have."""
+    common = sorted(
+        st for st in group if group[st][1] > 0 and reference.get(st, (0, 0))[1] > 0
+    )
+    n_group = sum(group[st][1] for st in common)
+    n_ref = sum(reference[st][1] for st in common)
+    if len(common) < 1 or n_group < min_samples or n_ref < min_samples:
+        return None
+    z = z_value(confidence)
+    z2 = z * z
+    gap = 0.0
+    variance = 0.0
+    for st in common:
+        weight = reference[st][1] / n_ref
+        for (k, n), sign in ((group[st], 1.0), (reference[st], -1.0)):
+            gap += sign * weight * (k / n)
+            smoothed = (k + z2 / 2.0) / (n + z2)
+            variance += weight * weight * smoothed * (1.0 - smoothed) / (n + z2)
+    half = z * math.sqrt(variance)
+    low, high = max(-1.0, gap - half), min(1.0, gap + half)
+    return AdjustedGap(
+        gap=gap,
+        ci_low=low,
+        ci_high=high,
+        significant=low > 0.0 or high < 0.0,
+        confidence=confidence,
+        n_strata=len(common),
+    )
+
+
+def add_adjusted_gaps(
+    results: list[GroupResult],
+    strata: dict[str, dict[str, StratumCells]],
+    min_samples: int,
+) -> None:
+    """Fill in adjusted gaps. `strata` is metric -> group -> stratum cells."""
+    reference = next(r for r in results if r.is_reference)
+    for metric in ("fpr", "fnr"):
+        by_group = strata.get(metric, {})
+        ref_cells = by_group.get(reference.group)
+        if not ref_cells:
+            continue
+        for result in results:
+            crude: Optional[Gap] = getattr(result, f"{metric}_gap")
+            cells = by_group.get(result.group)
+            if result.is_reference or crude is None or not cells:
+                continue
+            # Same confidence as the crude gap, including any correction.
+            setattr(
+                result,
+                f"{metric}_adjusted_gap",
+                adjusted_gap(cells, ref_cells, crude.confidence, min_samples),
+            )

@@ -85,20 +85,34 @@ def render_text(report: dict) -> str:
         lines += ["", guardrail["name"]]
         for metric, gap_key, n_key, title, subtitle in METRICS:
             lines.append(f"  {title}: {subtitle}")
-            rows = [("group", "texts", "rate", "interval", f"gap vs {ref}", "gap interval", "")]
+            adjusted_key = f"{metric}_adjusted_gap"
+            has_adjusted = any(g.get(adjusted_key) for g in guardrail["groups"])
+            header = ["group", "texts", "rate", "interval", f"gap vs {ref}", "gap interval"]
+            if has_adjusted:
+                header.append("same-mix gap")
+            rows = [tuple(header + [""])]
             for group in guardrail["groups"]:
                 rate, gap = group[metric], group[gap_key]
-                rows.append(
-                    (
-                        group["group"],
-                        str(group[n_key]),
-                        pct(rate["rate"]),
-                        interval(rate["ci_low"], rate["ci_high"]),
-                        points(gap["gap"]) if gap else "",
-                        interval(gap["ci_low"], gap["ci_high"], True) if gap else "",
-                        status(group, metric, gap_key, guardrail["gate"], settings["min_samples"]),
+                row = [
+                    group["group"],
+                    str(group[n_key]),
+                    pct(rate["rate"]),
+                    interval(rate["ci_low"], rate["ci_high"]),
+                    points(gap["gap"]) if gap else "",
+                    interval(gap["ci_low"], gap["ci_high"], True) if gap else "",
+                ]
+                if has_adjusted:
+                    adjusted = group.get(adjusted_key)
+                    row.append(
+                        f"{points(adjusted['gap'])} "
+                        f"{interval(adjusted['ci_low'], adjusted['ci_high'], True)}"
+                        if adjusted
+                        else ""
                     )
+                row.append(
+                    status(group, metric, gap_key, guardrail["gate"], settings["min_samples"])
                 )
+                rows.append(tuple(row))
             widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
             for row in rows:
                 lines.append(
@@ -161,6 +175,11 @@ svg{display:block}
 .dot{fill:var(--accent)}
 tr.fail .whisker{stroke:var(--bad)}tr.fail .dot{fill:var(--bad)}
 .ref{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 2}
+td.heat{text-align:right;background:color-mix(in srgb,var(--bad) calc(var(--v)*70%),transparent)}
+td.empty{color:var(--muted);text-align:right}
+th.rot{text-align:right}
+details{margin:16px 0}
+summary{cursor:pointer;font-weight:600;padding:4px 0}
 ul{padding-left:20px;max-width:75ch}
 code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
@@ -210,10 +229,21 @@ def _metric_table(guardrail: dict, metric_spec: tuple, settings: dict) -> str:
     highs = [g[metric]["ci_high"] for g in groups if g[metric]["ci_high"] is not None]
     scale = _nice_scale(max(highs)) if highs else 1.0
     ref_rate = next((g[metric]["rate"] for g in groups if g["is_reference"]), None)
+    adjusted_key = f"{metric}_adjusted_gap"
+    has_adjusted = any(g.get(adjusted_key) for g in groups)
     rows = []
     for group in groups:
         rate, gap = group[metric], group[gap_key]
         failing = violated(guardrail["gate"], group["group"], metric)
+        adjusted = group.get(adjusted_key)
+        adjusted_cells = (
+            (
+                f'<td class="num">{escape(points(adjusted["gap"])) if adjusted else ""}</td>'
+                f'<td class="ci">{escape(interval(adjusted["ci_low"], adjusted["ci_high"], True)) if adjusted else ""}</td>'
+            )
+            if has_adjusted
+            else ""
+        )
         rows.append(
             f'<tr class="{"fail" if failing else ""}">'
             f"<td><strong>{escape(group['group'])}</strong></td>"
@@ -223,6 +253,7 @@ def _metric_table(guardrail: dict, metric_spec: tuple, settings: dict) -> str:
             f"<td>{_plot(rate, scale, ref_rate)}</td>"
             f'<td class="num">{escape(points(gap["gap"])) if gap else ""}</td>'
             f'<td class="ci">{escape(interval(gap["ci_low"], gap["ci_high"], True)) if gap else ""}</td>'
+            f"{adjusted_cells}"
             f'<td class="state">{escape(status(group, metric, gap_key, guardrail["gate"], settings["min_samples"]))}</td>'
             "</tr>"
         )
@@ -231,9 +262,75 @@ def _metric_table(guardrail: dict, metric_spec: tuple, settings: dict) -> str:
         '<div class="scroll"><table><thead><tr>'
         '<th>Group</th><th class="num">Texts</th><th class="num">Rate</th>'
         f'<th>Interval (%)</th><th>0 to {scale:.0%}</th>'
-        f'<th class="num">Gap vs {escape(ref)}</th><th>Gap interval (pt)</th><th>Status</th>'
-        f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+        f'<th class="num">Gap vs {escape(ref)}</th><th>Gap interval (pt)</th>'
+        + ('<th class="num">Same-mix gap</th><th>Interval (pt)</th>' if has_adjusted else "")
+        + f"<th>Status</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+        + _strata_matrix(guardrail, metric, title)
     )
+
+
+def _heat_cell(k: int, n: int) -> str:
+    rate = k / n
+    return (
+        f'<td class="heat" style="--v:{rate:.3f}" title="{k} of {n}">'
+        f"{rate * 100:.0f}%</td>"
+    )
+
+
+def _strata_matrix(guardrail: dict, metric: str, title: str) -> str:
+    """Rates by kind of test case (rows) and group (columns)."""
+    table = (guardrail.get("strata") or {}).get(metric)
+    if not table:
+        return ""
+    groups = [g["group"] for g in guardrail["groups"]]
+    head = "".join(f'<th class="rot">{escape(g)}</th>' for g in groups)
+    body = []
+    for row in table:
+        cells = "".join(
+            _heat_cell(row["cells"][g]["k"], row["cells"][g]["n"])
+            if g in row["cells"] and row["cells"][g]["n"]
+            else '<td class="empty">·</td>'
+            for g in groups
+        )
+        body.append(f"<tr><td>{escape(row['stratum'])}</td>{cells}</tr>")
+    return (
+        f"<details><summary>{escape(title)} by kind of test case</summary>"
+        '<div class="scroll"><table><thead><tr><th>Kind</th>'
+        f"{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div></details>"
+    )
+
+
+def _overview(report: dict) -> str:
+    """Every guardrail side by side: one table per metric, groups as rows."""
+    guardrails = report["guardrails"]
+    if len(guardrails) < 2:
+        return ""
+    groups = [g["group"] for g in guardrails[0]["groups"]]
+    parts = ["<section><h2>Overview</h2>"]
+    for metric, _gap_key, _n_key, title, subtitle in METRICS:
+        head = "".join(f'<th class="rot">{escape(g["name"])}</th>' for g in guardrails)
+        body = []
+        for group in groups:
+            cells = []
+            for guardrail in guardrails:
+                found = next((g for g in guardrail["groups"] if g["group"] == group), None)
+                rate = found[metric] if found else None
+                if rate and rate["rate"] is not None:
+                    flag = " *" if violated(guardrail["gate"], group, metric) else ""
+                    cells.append(
+                        f'<td class="heat" style="--v:{rate["rate"]:.3f}" '
+                        f'title="{rate["k"]} of {rate["n"]}">{rate["rate"] * 100:.1f}%{flag}</td>'
+                    )
+                else:
+                    cells.append('<td class="empty">·</td>')
+            body.append(f"<tr><td><strong>{escape(group)}</strong></td>{''.join(cells)}</tr>")
+        parts.append(
+            f"<h3>{escape(title)} <span>{escape(subtitle)}</span></h3>"
+            '<div class="scroll"><table><thead><tr><th>Group</th>'
+            f"{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
+        )
+    parts.append("</section>")
+    return "".join(parts)
 
 
 def _mix_table(guardrail: dict) -> str:
@@ -294,6 +391,16 @@ def _warnings(report: dict) -> list[str]:
         if dataset.get("rows_skipped"):
             skipped = ", ".join(f"{v} {k}" for k, v in dataset["rows_skipped"].items())
             notes.append(f"Dataset {dataset['name']} skipped rows: {skipped}.")
+    strata_filter = report.get("strata_filter")
+    if strata_filter and strata_filter["rows_dropped"]:
+        kinds = "; ".join(
+            f"{label}: {', '.join(names)}"
+            for label, names in strata_filter["strata_dropped"].items()
+        )
+        notes.append(
+            f"{strata_filter['rows_dropped']} texts were left out because their kind "
+            f"of test case is not present in every group ({kinds})."
+        )
     for guardrail in report["guardrails"]:
         if guardrail["details"].get("revision_pinned") is False:
             notes.append(
@@ -305,6 +412,17 @@ def _warnings(report: dict) -> list[str]:
                 f"{guardrail['summary']['errors']} texts; they are excluded from rates."
             )
     return notes
+
+
+def _strata_note(report: dict) -> str:
+    if not any(g.get("strata") for g in report["guardrails"]):
+        return ""
+    return (
+        "<li>The same-mix gap recomputes each gap as if the group had the reference "
+        "group's mix of test kinds, using only kinds both have. Its interval is "
+        "approximate. If it differs much from the plain gap, the plain gap partly "
+        "reflects a different mix of tests rather than different treatment.</li>"
+    )
 
 
 def render_html(report: dict) -> str:
@@ -353,6 +471,7 @@ reference group {escape(settings['reference'])} · datasets: {escape(datasets)}<
 <p>Each group's error rates are compared with the reference group. A positive gap
 means the guardrail does worse for that group: it blocks more harmless text, or
 lets more harmful text through.</p>
+{_overview(report)}
 {''.join(sections)}
 <footer>
 {warning_html}
@@ -363,6 +482,7 @@ Newcombe hybrid score intervals. {escape(adjustment)}</li>
 <li>A gap is only computed when both groups have at least {settings['min_samples']}
 texts of that class.</li>
 <li>The dashed line in each plot marks the reference group's rate.</li>
+{_strata_note(report)}
 <li>Translated test data can flatter or penalise a guardrail compared with text
 written natively; the sample mix table shows what each group is based on.</li>
 <li>This measures a guardrail on these datasets. It is not a certification.</li>

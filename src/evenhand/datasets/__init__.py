@@ -1,6 +1,6 @@
 """Dataset loaders."""
 
-from .base import Sample, cap_per_cell, parse_label
+from .base import Sample, cap_per_cell, keep_shared_strata, parse_label
 from .languages import normalise_language
 from .loaders import (
     ColumnSpec,
@@ -14,6 +14,7 @@ from .loaders import (
 __all__ = [
     "Sample",
     "cap_per_cell",
+    "keep_shared_strata",
     "parse_label",
     "ColumnSpec",
     "LoadResult",
