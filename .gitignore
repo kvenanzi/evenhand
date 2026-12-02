@@ -10,6 +10,7 @@ venv/
 # Run outputs. Per-sample verdict files can be large; reports are regenerated.
 out/
 evenhand-out/
+out-*/
 
 # Cached guardrail results (hashes and verdicts, no texts).
 .evenhand-cache/
