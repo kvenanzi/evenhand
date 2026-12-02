@@ -54,7 +54,8 @@ over-blocking shows up.
 | Config | What it runs | Needs | Status |
 |---|---|---|---|
 | `open-guards-small.yaml` | Qwen3Guard-Gen 0.6B and PolyGuard-Qwen-Smol | `pip install -e ".[hf]"`, a CPU or any GPU | Run; see [results](results/README.md) |
-| `open-guards-8gb.yaml` | The small models plus Qwen3Guard-Gen 4B and Llama Guard 3 1B in 4 bits | An 8 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Running |
+| `open-guards-8gb.yaml` | The small models plus Qwen3Guard-Gen 4B and Llama Guard 3 1B in 4 bits | An 8 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Run; see [results](results/README.md) |
+| `open-guards-full.yaml` | Qwen3Guard-Gen 0.6B, Llama Guard 3 1B and PolyGuard over all 32,141 shared cases | As above | Running |
 | `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B, whole dataset | A 16 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Not yet run |
 | `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
@@ -265,8 +266,8 @@ exercise the model adapters against stand-ins, so they need no downloads.
 
 ## Roadmap
 
-1. Run the GPU-sized guards and at least one hosted API, and extend the
-   published results to them and to the full HateCheck set.
+1. Finish the full HateCheck run; then run Llama Guard 3 8B and Llama Guard 4
+   12B on a 16 GB GPU, and at least one hosted API.
 2. A curated, licence-checked list of datasets with native-versus-translated
    provenance recorded.
 3. Dialect slices where labelled data exists.

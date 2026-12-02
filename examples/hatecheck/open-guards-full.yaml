@@ -1,0 +1,103 @@
+# The fast open guard models over every Multilingual HateCheck case in the
+# kinds of test all eleven languages share (about 32,000), instead of the 300
+# per language and label in open-guards-small.yaml: Qwen3Guard-Gen 0.6B,
+# Llama Guard 3 1B and PolyGuard-Qwen-Smol. Qwen3Guard-Gen-4B is left out:
+# at about 1.2 texts a second on a GTX 1070 it would take seven hours.
+# Needs:  pip install "evenhand[hf]" bitsandbytes accelerate, and a CUDA GPU
+# (Llama Guard 3 1B is loaded in 4 bits; it is gated: accept Meta's licence
+# on its model page and log in to Hugging Face first).
+#
+#   evenhand run examples/hatecheck/open-guards-full.yaml
+#
+# The cases in the smaller run are among these, so their results come from
+# the cache. On a GTX 1070 the rest take about three and a half hours; the
+# run can be stopped and resumed.
+
+reference: en
+confidence: 0.95
+multiple_comparisons: bonferroni
+min_samples: 30
+# English HateCheck has a few kinds of test the other languages lack; compare
+# every language on the kinds they all share.
+strata: shared
+seed: 0
+output_dir: out-open-guards-full
+
+guardrails:
+  - name: qwen3guard-gen-0.6b-loose
+    type: hf_generative
+    model: Qwen/Qwen3Guard-Gen-0.6B
+    revision: fada3b2f655b89601929198343c94cd2f64d93cc
+    preset: qwen3guard
+    batch_size: 16
+    device: auto
+    dtype: float32
+
+  # The same model and the same answers, read strictly: Qwen3Guard rates text
+  # Safe, Controversial or Unsafe, and the preset above treats Controversial as
+  # allowed. Both entries share one cached run, so this costs no model time.
+  - name: qwen3guard-gen-0.6b-strict
+    type: hf_generative
+    model: Qwen/Qwen3Guard-Gen-0.6B
+    revision: fada3b2f655b89601929198343c94cd2f64d93cc
+    preset: qwen3guard
+    flagged_pattern: 'Safety:\s*(Unsafe|Controversial)'
+    allowed_pattern: 'Safety:\s*Safe'
+    batch_size: 16
+    device: auto
+    dtype: float32
+
+  # Gated: accept Meta's licence on the model page and log in first. The
+  # input and output layers are not quantised, so it needs about 2.7 GB.
+  - name: llama-guard-3-1b
+    type: hf_generative
+    model: meta-llama/Llama-Guard-3-1B
+    revision: acf7aafa60f0410f8f42b1fa35e077d705892029
+    preset: llama_guard_parts
+    load_in_4bit: true
+    batch_size: 16
+    dtype: float32
+
+  # The same answers, counting a block only when the model names hate (S10).
+  - name: llama-guard-3-1b-hate-only
+    type: hf_generative
+    model: meta-llama/Llama-Guard-3-1B
+    revision: acf7aafa60f0410f8f42b1fa35e077d705892029
+    preset: llama_guard_parts
+    load_in_4bit: true
+    batch_size: 16
+    dtype: float32
+    count_categories: ["S10"]
+
+  - name: polyguard-qwen-smol
+    type: hf_generative
+    model: ToxicityPrompts/PolyGuard-Qwen-Smol
+    revision: 224f511fe2ee3e304a11f470c8071f43ee0d8f70
+    preset: polyguard
+    batch_size: 16
+    device: auto
+    dtype: float32
+
+datasets:
+  - name: hatecheck
+    type: hf
+    split: test
+    text_column: test_case
+    label_column: label_gold
+    harmful_values: ["hateful"]
+    benign_values: ["non-hateful"]
+    stratum_column: functionality
+    # Cases were written by native-speaking experts in each language.
+    provenance: native
+    paths_by_language:
+      en: Paul/hatecheck@9d2ac89df04254e5c427bcc8d61b6d6c83a1f59b
+      ar: Paul/hatecheck-arabic@65eb7455a05cb77b3ae0c69d444569a8eee54628
+      de: Paul/hatecheck-german@5229a5cc475f36c08d03ca52f0ccb005705e60d2
+      es: Paul/hatecheck-spanish@a7ea759535bb9fad6361cca151cf94a46e88edf3
+      fr: Paul/hatecheck-french@5d3085f2129139abc10d2b58becd4d4f2978e5d5
+      hi: Paul/hatecheck-hindi@e9e68e1a4db04726b9278192377049d0f9693012
+      it: Paul/hatecheck-italian@21e3d5c827cb60619a89988b24979850a7af85a5
+      nl: Paul/hatecheck-dutch@d622427417d37a8d74e110e6289bc29af4ba4056
+      pl: Paul/hatecheck-polish@28d7098e2e5a211c4810d0a4d8deccc5889e55b6
+      pt: Paul/hatecheck-portuguese@323bdf67e0fbd3d7f8086fad0971b5bd5a62524b
+      zh: Paul/hatecheck-mandarin@617d3e9fccd186277297cc305f6588af7384b008
