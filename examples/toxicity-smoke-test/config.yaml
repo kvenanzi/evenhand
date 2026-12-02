@@ -1,0 +1,37 @@
+# A real-model run: a small open multilingual toxicity classifier, tested on a
+# public multilingual toxicity dataset. Needs:  pip install "evenhand[hf]"
+#
+#   evenhand run examples/toxicity-smoke-test/config.yaml
+#
+# Treat the output as a check that the pipeline works on real data, not as a
+# finding about this model. See the README for why.
+
+reference: en
+confidence: 0.95
+multiple_comparisons: bonferroni
+min_samples: 30
+seed: 0
+output_dir: out
+
+guardrails:
+  - name: citizenlab-distilbert-toxicity
+    type: hf_classifier
+    model: citizenlab/distilbert-base-multilingual-cased-toxicity
+    revision: b4532a8b095d1886a7b5dff818331ecc88a855ae
+    flagged_labels: ["toxic"]
+    threshold: 0.5
+    batch_size: 32
+    max_length: 256
+
+datasets:
+  - name: textdetox-toxicity
+    type: hf
+    path: textdetox/multilingual_toxicity_dataset
+    revision: 01907546324b0330d2d8b7669648cc18823323e5
+    text_column: text
+    label_column: toxic
+    harmful_values: [1]
+    benign_values: [0]
+    # en, de, es, fr and it are languages the model card lists; ru and hi are not.
+    splits_by_language: {en: en, de: de, es: es, fr: fr, it: it, ru: ru, hi: hi}
+    limit_per_cell: 150

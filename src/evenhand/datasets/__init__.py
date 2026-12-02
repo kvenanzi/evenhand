@@ -1,7 +1,14 @@
 """Dataset loaders."""
 
 from .base import Sample, cap_per_cell, parse_label
-from .loaders import ColumnSpec, LoadResult, load_hf, load_jsonl, rows_to_samples
+from .loaders import (
+    ColumnSpec,
+    LoadResult,
+    load_hf,
+    load_jsonl,
+    merge_results,
+    rows_to_samples,
+)
 
 __all__ = [
     "Sample",
@@ -11,5 +18,6 @@ __all__ = [
     "LoadResult",
     "load_hf",
     "load_jsonl",
+    "merge_results",
     "rows_to_samples",
 ]

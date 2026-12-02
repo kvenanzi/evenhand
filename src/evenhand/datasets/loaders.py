@@ -46,8 +46,13 @@ class LoadResult:
 
 
 def rows_to_samples(
-    name: str, rows: Iterable[Mapping[str, Any]], spec: ColumnSpec
+    name: str,
+    rows: Iterable[Mapping[str, Any]],
+    spec: ColumnSpec,
+    id_prefix: Optional[str] = None,
 ) -> LoadResult:
+    """Convert rows to samples. Ids are "<id_prefix or name>:<row index>"."""
+    id_prefix = id_prefix or name
     samples: list[Sample] = []
     skipped = {"empty_text": 0, "unknown_label": 0, "missing_language": 0}
     for index, row in enumerate(rows):
@@ -74,7 +79,7 @@ def rows_to_samples(
             provenance = raw if raw in PROVENANCES else "unknown"
         samples.append(
             Sample(
-                id=f"{name}:{index}",
+                id=f"{id_prefix}:{index}",
                 text=text,
                 language=str(language),
                 harmful=harmful,
@@ -112,6 +117,7 @@ def load_hf(
     config: Optional[str] = None,
     split: str = "test",
     revision: Optional[str] = None,
+    id_prefix: Optional[str] = None,
 ) -> LoadResult:
     try:
         from datasets import load_dataset
@@ -121,7 +127,7 @@ def load_hf(
             'pip install "evenhand[hf]"'
         ) from exc
     dataset = load_dataset(path, config, split=split, revision=revision)
-    result = rows_to_samples(name, dataset, spec)
+    result = rows_to_samples(name, dataset, spec, id_prefix=id_prefix)
     result.info = {
         "type": "hf",
         "path": path,
@@ -132,3 +138,14 @@ def load_hf(
         "revision_pinned": revision is not None,
     }
     return result
+
+
+def merge_results(results: Sequence[LoadResult]) -> LoadResult:
+    """Combine per-split results into one, summing the skip counts."""
+    merged = LoadResult(samples=[], info=dict(results[0].info))
+    for result in results:
+        merged.samples.extend(result.samples)
+        for reason, count in result.skipped.items():
+            merged.skipped[reason] = merged.skipped.get(reason, 0) + count
+    merged.info["split"] = [result.info.get("split") for result in results]
+    return merged

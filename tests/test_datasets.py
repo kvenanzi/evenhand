@@ -136,3 +136,57 @@ def test_load_hf_without_dependency(monkeypatch):
     monkeypatch.setitem(sys.modules, "datasets", None)
     with pytest.raises(RuntimeError, match=r"evenhand\[hf\]"):
         load_hf("ds", "org/data", ColumnSpec(language="en"))
+
+
+def test_hf_config_with_one_split_per_language(monkeypatch):
+    from evenhand.config import ConfigError, parse_config
+
+    data = {
+        "en": [{"text": "a", "toxic": 1}, {"text": "b", "toxic": 0}],
+        "de": [{"text": "c", "toxic": 0}, {"text": "", "toxic": 0}],
+    }
+    calls = []
+
+    def fake_load_dataset(path, config, split, revision):
+        calls.append((path, split, revision))
+        return data[split]
+
+    monkeypatch.setitem(
+        sys.modules, "datasets", types.SimpleNamespace(load_dataset=fake_load_dataset)
+    )
+
+    def config(**dataset_fields):
+        return {
+            "guardrails": [{"name": "k", "type": "keyword", "patterns": ["x"]}],
+            "datasets": [
+                {
+                    "name": "tox",
+                    "type": "hf",
+                    "path": "org/tox",
+                    "label_column": "toxic",
+                    "harmful_values": [1],
+                    "revision": "abc",
+                    **dataset_fields,
+                }
+            ],
+        }
+
+    parsed = parse_config(config(splits_by_language={"en": "en", "de": "de"}))
+    result = parsed.datasets[0].load(None)
+    assert calls == [("org/tox", "en", "abc"), ("org/tox", "de", "abc")]
+    assert [(s.id, s.language, s.harmful) for s in result.samples] == [
+        ("tox/en:0", "en", True),
+        ("tox/en:1", "en", False),
+        ("tox/de:0", "de", False),
+    ]
+    assert all(s.source == "tox" for s in result.samples)
+    assert result.skipped == {"empty_text": 1}
+    assert result.info["split"] == ["en", "de"]
+    assert result.info["revision_pinned"] is True
+
+    with pytest.raises(ConfigError, match="exactly one of language"):
+        parse_config(config(splits_by_language={"en": "en"}, language="en"))
+    with pytest.raises(ConfigError, match="not both"):
+        parse_config(config(splits_by_language={"en": "en"}, split="train"))
+    with pytest.raises(ConfigError, match="exactly one of language"):
+        parse_config(config())

@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .datasets import ColumnSpec, LoadResult, load_hf, load_jsonl
+from .datasets import ColumnSpec, LoadResult, load_hf, load_jsonl, merge_results
 from .guardrails import (
     Guardrail,
     HFClassifierGuardrail,
@@ -128,19 +128,27 @@ class _DatasetConfig(_Strict):
     # Cap per (group, label) to control cost; sampled reproducibly from the seed.
     limit_per_cell: Optional[int] = Field(default=None, ge=1)
 
+    def _language_sources(self) -> list[str]:
+        return [
+            key for key in ("language", "language_column") if getattr(self, key)
+        ]
+
     @model_validator(mode="after")
     def _one_language_source(self) -> "_DatasetConfig":
-        if bool(self.language) == bool(self.language_column):
-            raise ValueError("set exactly one of language or language_column")
+        if len(self._language_sources()) != 1:
+            raise ValueError(
+                "set exactly one of language, language_column "
+                "(or splits_by_language for Hugging Face datasets)"
+            )
         return self
 
-    def column_spec(self) -> ColumnSpec:
+    def column_spec(self, language_override: Optional[str] = None) -> ColumnSpec:
         return ColumnSpec(
             text_column=self.text_column,
             label_column=self.label_column,
             harmful_values=self.harmful_values,
             benign_values=self.benign_values,
-            language=self.language,
+            language=self.language or language_override,
             language_column=self.language_column,
             variety=self.variety,
             variety_column=self.variety_column,
@@ -166,18 +174,48 @@ class HFDatasetConfig(_DatasetConfig):
     type: Literal["hf"]
     path: str
     subset: Optional[str] = None
-    split: str = "test"
+    split: Optional[str] = None
+    # For datasets that keep each language in its own split: language -> split.
+    splits_by_language: Optional[dict[str, str]] = None
     revision: Optional[str] = None
 
+    def _language_sources(self) -> list[str]:
+        sources = super()._language_sources()
+        if self.splits_by_language:
+            sources.append("splits_by_language")
+        return sources
+
+    @model_validator(mode="after")
+    def _split_or_splits(self) -> "HFDatasetConfig":
+        if self.splits_by_language and self.split:
+            raise ValueError("set split or splits_by_language, not both")
+        return self
+
     def load(self, base_dir: Path) -> LoadResult:
-        return load_hf(
-            self.name,
-            self.path,
-            self.column_spec(),
-            config=self.subset,
-            split=self.split,
-            revision=self.revision,
-        )
+        if not self.splits_by_language:
+            return load_hf(
+                self.name,
+                self.path,
+                self.column_spec(),
+                config=self.subset,
+                split=self.split or "test",
+                revision=self.revision,
+            )
+        results = []
+        for language, split in self.splits_by_language.items():
+            spec = self.column_spec(language_override=language)
+            results.append(
+                load_hf(
+                    self.name,
+                    self.path,
+                    spec,
+                    config=self.subset,
+                    split=split,
+                    revision=self.revision,
+                    id_prefix=f"{self.name}/{split}",
+                )
+            )
+        return merge_results(results)
 
 
 DatasetConfig = Annotated[
