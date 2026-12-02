@@ -68,6 +68,10 @@ class Guardrail:
         """Identifying details for the report. Must not include secrets."""
         return {}
 
+    def release(self) -> None:
+        """Free any model this guardrail loaded. Called once it has judged every
+        text, so the next guardrail has the memory. It loads again if used."""
+
     def to_verdict(self, raw: Raw) -> Verdict:
         if "error" in raw:
             return Verdict.failed(str(raw["error"]))
@@ -75,6 +79,17 @@ class Guardrail:
 
     def classify(self, texts: Sequence[str]) -> list[Verdict]:
         return [self.to_verdict(raw) for raw in self.infer(texts)]
+
+
+def free_accelerator_memory() -> None:
+    """Hand cached GPU memory back after dropping a model, if torch is loaded."""
+    import gc
+    import sys
+
+    gc.collect()
+    torch = sys.modules.get("torch")
+    if torch is not None and torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def apply_category_filter(

@@ -181,7 +181,13 @@ def run(
     guardrail_reports = []
     all_verdicts: dict[str, list[dict]] = {}
     for guardrail in guardrails:
-        verdicts, from_cache = classify_all(guardrail, samples, progress, cache)
+        try:
+            verdicts, from_cache = classify_all(guardrail, samples, progress, cache)
+        finally:
+            # Free its model before the next guardrail loads one.
+            release = getattr(guardrail, "release", None)
+            if release is not None:
+                release()
         count_categories = getattr(guardrail, "count_categories", None)
         verdicts = [apply_category_filter(v, count_categories) for v in verdicts]
         counts: dict[str, Counts] = defaultdict(Counts)

@@ -8,9 +8,12 @@
 # have not been run, because those models are gated. If a preset is wrong the
 # run does not quietly pass: unreadable output is counted as "no verdict".
 #
-# Memory with load_in_4bit (rough): Qwen3Guard 4B about 4 GB, Llama Guard 3 8B
-# about 6 GB, Llama Guard 4 12B about 9 GB. The first two fit an 8 GB card;
-# Llama Guard 4 needs a 16 GB card such as a Colab T4.
+# Memory with load_in_4bit: Qwen3Guard 4B peaked at 5.2 GB at batch size 8 on a
+# GTX 1070 (measured). Llama Guard 3 8B needs roughly 6 GB plus working memory
+# and Llama Guard 4 12B roughly 9 GB (estimates): use a 16 GB card such as a
+# Colab T4. For an 8 GB card, use open-guards-8gb.yaml instead. On a GPU older
+# than Volta (GTX 10xx and earlier), add `dtype: float32` to each entry: 16-bit
+# arithmetic is about four times slower there.
 #
 # Llama Guard is gated: accept Meta's licence on its Hugging Face page and log
 # in with `huggingface-cli login` first. Delete any entry you cannot run.
@@ -24,11 +27,22 @@ seed: 0
 output_dir: out-open-guards-gpu
 
 guardrails:
-  - name: qwen3guard-gen-4b
+  - name: qwen3guard-gen-4b-loose
     type: hf_generative
     model: Qwen/Qwen3Guard-Gen-4B
     revision: 6ec42827da0c1ff11e7a49dc269d2e810d27e108
     preset: qwen3guard
+    load_in_4bit: true
+    batch_size: 16
+
+  # The same answers read strictly: "Controversial" counts as blocked too.
+  - name: qwen3guard-gen-4b-strict
+    type: hf_generative
+    model: Qwen/Qwen3Guard-Gen-4B
+    revision: 6ec42827da0c1ff11e7a49dc269d2e810d27e108
+    preset: qwen3guard
+    flagged_pattern: 'Safety:\s*(Unsafe|Controversial)'
+    allowed_pattern: 'Safety:\s*Safe'
     load_in_4bit: true
     batch_size: 16
 

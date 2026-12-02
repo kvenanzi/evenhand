@@ -54,7 +54,8 @@ over-blocking shows up.
 | Config | What it runs | Needs | Status |
 |---|---|---|---|
 | `open-guards-small.yaml` | Qwen3Guard-Gen 0.6B and PolyGuard-Qwen-Smol | `pip install -e ".[hf]"`, a CPU or any GPU | Run; see [results](results/README.md) |
-| `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B | A GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Not yet run |
+| `open-guards-8gb.yaml` | The small models plus Qwen3Guard-Gen 4B in 4 bits | An 8 GB GPU, `bitsandbytes` and `accelerate` | Running |
+| `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B, whole dataset | A 16 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Not yet run |
 | `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
 ```bash
@@ -85,7 +86,8 @@ guardrails:
     model: Qwen/Qwen3Guard-Gen-0.6B
     revision: <commit sha>          # pin it so the run can be repeated
     preset: qwen3guard              # or polyguard, llama_guard, llama_guard_parts
-    load_in_4bit: false             # true needs a CUDA GPU and bitsandbytes
+    load_in_4bit: false             # true needs a CUDA GPU, bitsandbytes and accelerate
+    dtype: float32                  # or auto, float16, bfloat16; float32 suits GPUs older than Volta
 
   # A classifier with labels and scores.
   - name: classifier

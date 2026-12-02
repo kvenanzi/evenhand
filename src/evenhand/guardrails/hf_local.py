@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional, Sequence
 
-from .base import Guardrail, Raw, Verdict
+from .base import Guardrail, Raw, Verdict, free_accelerator_memory
 
 
 class HFClassifierGuardrail(Guardrail):
@@ -57,6 +57,11 @@ class HFClassifierGuardrail(Guardrail):
                 kwargs["device"] = self._device
             self._pipeline = factory("text-classification", **kwargs)
         return self._pipeline
+
+    def release(self) -> None:
+        if self._pipeline is not None:
+            self._pipeline = None
+            free_accelerator_memory()
 
     def infer(self, texts: Sequence[str]) -> list[Raw]:
         pipe = self._load()

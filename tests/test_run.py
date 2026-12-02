@@ -125,6 +125,32 @@ def test_wrong_verdict_count_is_fatal(project):
         run_project(project(), guardrails=[ShortGuardrail()])
 
 
+class ReleasingGuardrail(FlakyGuardrail):
+    def __init__(self, name, fail=False):
+        self.name = name
+        self.fail = fail
+        self.released = 0
+
+    def classify(self, texts):
+        if self.fail:
+            raise RuntimeError("model crashed")
+        return [Verdict(flagged=False)] * len(texts)
+
+    def release(self):
+        self.released += 1
+
+
+def test_each_guardrail_is_released_after_use(project):
+    first, second = ReleasingGuardrail("a"), ReleasingGuardrail("b")
+    run_project(project(), guardrails=[first, second])
+    assert (first.released, second.released) == (1, 1)
+    # Released even when the run fails, so memory is not held.
+    broken = ReleasingGuardrail("c", fail=True)
+    with pytest.raises(RuntimeError, match="model crashed"):
+        run_project(project(), guardrails=[broken])
+    assert broken.released == 1
+
+
 def test_missing_reference_group(project):
     with pytest.raises(ConfigError, match="reference group 'de'"):
         run_project(project(reference="de"))

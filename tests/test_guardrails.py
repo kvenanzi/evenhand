@@ -414,3 +414,113 @@ def test_category_filter():
     assert apply_category_filter(clean, ["S10"]) is clean
     assert apply_category_filter(failed, ["S10"]) is failed
     assert apply_category_filter(other, None) is other
+
+
+def test_generative_release_drops_the_model_and_reloads_on_demand():
+    loads = []
+
+    class CountingBackend(QwenBackend):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            loads.append(1)
+
+    guard = generative(CountingBackend)
+    guard.classify(["hello"])
+    guard.classify(["hello"])
+    assert len(loads) == 1
+    guard.release()
+    guard.release()  # releasing twice is harmless
+    guard.classify(["hello"])
+    assert len(loads) == 2
+
+
+class _FakeModel:
+    def __init__(self):
+        self.device = None
+
+    def to(self, device):
+        self.device = device
+        return self
+
+    def eval(self):
+        return self
+
+
+def _fake_ml_stack(monkeypatch, version, cuda):
+    """Stand-ins for torch and transformers that record how a model is loaded."""
+    import sys
+    import types
+
+    calls = {}
+    torch = types.SimpleNamespace(
+        float16="float16", float32="float32", bfloat16="bfloat16",
+        cuda=types.SimpleNamespace(is_available=lambda: cuda),
+    )
+
+    class Tokenizer:
+        pad_token_id = 0
+
+        @classmethod
+        def from_pretrained(cls, *args, **kwargs):
+            return cls()
+
+    class Loader:
+        @staticmethod
+        def from_pretrained(model, **kwargs):
+            calls["kwargs"] = kwargs
+            calls["model"] = _FakeModel()
+            return calls["model"]
+
+    transformers = types.SimpleNamespace(
+        __version__=version,
+        AutoTokenizer=Tokenizer,
+        AutoModelForCausalLM=Loader,
+        BitsAndBytesConfig=lambda **kwargs: ("bnb", kwargs),
+    )
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    return calls
+
+
+def _backend(**overrides):
+    from evenhand.guardrails.hf_generative import TransformersBackend
+
+    settings = dict(
+        model="org/model", revision="abc", device="auto", dtype="float32",
+        load_in_4bit=False, max_new_tokens=8, max_text_tokens=64,
+        model_class="causal_lm",
+    )
+    settings.update(overrides)
+    return TransformersBackend(**settings)
+
+
+def test_backend_puts_a_model_on_one_device_without_accelerate(monkeypatch):
+    calls = _fake_ml_stack(monkeypatch, "5.25.0", cuda=True)
+    _backend()
+    assert "device_map" not in calls["kwargs"]
+    assert calls["model"].device == "cuda"
+    assert calls["kwargs"]["dtype"] == "float32"
+    # Never run layer kernels fetched from the Hub.
+    assert calls["kwargs"]["use_kernels"] is False
+
+    calls = _fake_ml_stack(monkeypatch, "5.25.0", cuda=False)
+    _backend()
+    assert calls["model"].device == "cpu"
+
+
+def test_backend_4bit_uses_the_configured_dtype_for_arithmetic(monkeypatch):
+    calls = _fake_ml_stack(monkeypatch, "5.25.0", cuda=True)
+    _backend(load_in_4bit=True)
+    assert calls["kwargs"]["device_map"] == "auto"
+    assert calls["kwargs"]["quantization_config"][1]["bnb_4bit_compute_dtype"] == "float32"
+    assert calls["model"].device is None  # placed by device_map, not moved
+
+    calls = _fake_ml_stack(monkeypatch, "5.25.0", cuda=True)
+    _backend(load_in_4bit=True, dtype="auto")
+    assert calls["kwargs"]["quantization_config"][1]["bnb_4bit_compute_dtype"] == "float16"
+
+
+def test_backend_on_older_transformers(monkeypatch):
+    calls = _fake_ml_stack(monkeypatch, "4.50.0", cuda=False)
+    _backend()
+    assert "torch_dtype" in calls["kwargs"] and "use_kernels" not in calls["kwargs"]
