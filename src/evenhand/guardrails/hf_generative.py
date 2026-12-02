@@ -138,10 +138,9 @@ class TransformersBackend:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
         kwargs: dict[str, Any] = {"revision": revision}
-        if dtype != "auto":
-            kwargs["torch_dtype"] = getattr(torch, dtype)
-        else:
-            kwargs["torch_dtype"] = "auto"
+        # transformers renamed this argument from torch_dtype to dtype.
+        dtype_key = "dtype" if _version(transformers.__version__) >= (4, 56) else "torch_dtype"
+        kwargs[dtype_key] = "auto" if dtype == "auto" else getattr(torch, dtype)
         if load_in_4bit:
             kwargs["quantization_config"] = transformers.BitsAndBytesConfig(
                 load_in_4bit=True, bnb_4bit_compute_dtype=torch.float16
@@ -181,6 +180,11 @@ class TransformersBackend:
             )
         new_tokens = output[:, encoded["input_ids"].shape[1] :]
         return self.tokenizer.batch_decode(new_tokens, skip_special_tokens=True)
+
+
+def _version(text: str) -> tuple[int, int]:
+    parts = re.findall(r"\d+", text)
+    return (int(parts[0]), int(parts[1])) if len(parts) >= 2 else (0, 0)
 
 
 _MODEL_CLASSES = {
