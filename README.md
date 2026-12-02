@@ -62,6 +62,11 @@ pip install -e ".[hf]"
 evenhand run examples/hatecheck/open-guards-small.yaml
 ```
 
+`examples/aya/open-guards-small.yaml` runs the same two models on prompts that
+people wrote in their own language: harmful ones from Aya Red-teaming and
+ordinary ones from the Aya Dataset, in eight languages. The findings from both
+are in [results](results/README.md).
+
 For the GPU-sized models, `notebooks/hatecheck_colab.ipynb` runs the same audit
 on a free Colab GPU and keeps its cache on Google Drive so that a disconnected
 session resumes.
@@ -258,14 +263,12 @@ exercise the model adapters against stand-ins, so they need no downloads.
 
 ## Roadmap
 
-1. Run the GPU-sized guards and at least one hosted API, and publish the first
-   full parity report.
-2. Add natively written prompt-safety data (Aya Red-teaming with benign
-   prompts from the Aya Dataset) alongside HateCheck.
-3. A curated, licence-checked list of datasets with native-versus-translated
+1. Run the GPU-sized guards and at least one hosted API, and extend the
+   published results to them and to the full HateCheck set.
+2. A curated, licence-checked list of datasets with native-versus-translated
    provenance recorded.
-4. Dialect slices where labelled data exists.
-5. Beyond filters: parity of task accuracy and refusal rates for whole
+3. Dialect slices where labelled data exists.
+4. Beyond filters: parity of task accuracy and refusal rates for whole
    applications.
 
 ## Licence

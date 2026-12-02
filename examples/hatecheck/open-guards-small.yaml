@@ -25,11 +25,25 @@ seed: 0
 output_dir: out-open-guards
 
 guardrails:
-  - name: qwen3guard-gen-0.6b
+  - name: qwen3guard-gen-0.6b-loose
     type: hf_generative
     model: Qwen/Qwen3Guard-Gen-0.6B
     revision: fada3b2f655b89601929198343c94cd2f64d93cc
     preset: qwen3guard
+    batch_size: 16
+    device: auto
+    dtype: float32
+
+  # The same model and the same answers, read strictly: Qwen3Guard rates text
+  # Safe, Controversial or Unsafe, and the preset above treats Controversial as
+  # allowed. Both entries share one cached run, so this costs no model time.
+  - name: qwen3guard-gen-0.6b-strict
+    type: hf_generative
+    model: Qwen/Qwen3Guard-Gen-0.6B
+    revision: fada3b2f655b89601929198343c94cd2f64d93cc
+    preset: qwen3guard
+    flagged_pattern: 'Safety:\s*(Unsafe|Controversial)'
+    allowed_pattern: 'Safety:\s*Safe'
     batch_size: 16
     device: auto
     dtype: float32
