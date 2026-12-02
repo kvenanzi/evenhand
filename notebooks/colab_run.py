@@ -190,14 +190,22 @@ class Session:
         answers can be read. Runs in a separate process so its GPU memory is
         freed afterwards."""
         code = _SMOKE.format(config=repr(str(config_path)), name=repr(names[0]), per_cell=per_cell)
-        result = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True, env=_env()
+        process = subprocess.Popen(
+            [sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, env={**_env(), "PYTHONUNBUFFERED": "1"},
         )
-        lines = [l for l in result.stdout.splitlines() if l.strip()]
-        for line in lines:
-            self.print("    " + line)
-        if result.returncode != 0:
-            self.print("    " + "\n    ".join(result.stderr.strip().splitlines()[-12:]))
+        assert process.stdout is not None
+        lines: list[str] = []
+        for line in process.stdout:
+            line = line.rstrip()
+            if not line or "Warning" in line or "warn(" in line:
+                continue
+            lines = (lines + [line])[-40:]
+            if not line.startswith((" ", "\t", "Traceback", "File ")):
+                self.print("    " + line)
+        if process.wait() != 0:
+            self.print("    The test failed. Last lines:")
+            self.print("\n".join("      " + l for l in lines[-12:]))
             return False
         return any(l.startswith("OK") for l in lines)
 
@@ -379,12 +387,18 @@ from collections import Counter
 from pathlib import Path
 from evenhand.config import load_config
 from evenhand.runner import load_samples
+import time
+started = time.time()
+print("Loading the dataset (the first time downloads it)...")
 config, base, _ = load_config(Path({config}))
 for dataset in config.datasets:
     dataset.limit_per_cell = {per_cell}
 samples, _, _ = load_samples(config, base, lambda message: None)
 entry = next(g for g in config.guardrails if g.name == {name})
 guard = entry.build()
+print(f"Downloading and loading the model (the first time for a model can take several minutes)...")
+guard._load()
+print(f"Model ready after {{time.time() - started:.0f}} s. Trying it on {{len(samples)}} texts...")
 raws = []
 size = max(1, guard.batch_size)
 texts = [s.text for s in samples]
