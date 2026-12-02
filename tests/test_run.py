@@ -161,6 +161,9 @@ def test_cli_writes_outputs_and_sets_exit_code(project, tmp_path, capsys):
     assert len(report["run"]["config_sha256"]) == 64
     html = (out / "report.html").read_text()
     assert "Gate failed" in html and "<svg" in html
+    markdown = (out / "report.md").read_text()
+    assert "| `xx` | 100 | 20.0% | [13.3, 28.9] |" in markdown
+    assert "exceeds threshold" in markdown and "zzflag" not in markdown
 
     records = [json.loads(line) for line in (out / "verdicts.jsonl").open()]
     assert len(records) == 600

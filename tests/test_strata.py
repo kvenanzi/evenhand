@@ -7,7 +7,7 @@ import pytest
 from evenhand.config import load_config
 from evenhand.datasets import Sample, keep_shared_strata
 from evenhand.metrics import adjusted_gap, z_value
-from evenhand.report import render_html, render_text
+from evenhand.report import render_html, render_markdown, render_text
 from evenhand.runner import run
 
 
@@ -149,6 +149,10 @@ def test_run_reports_strata_and_same_mix_gap(project):
     assert "Same-mix gap" in html and "by kind of test case" in html
     assert "40 texts were left out" in html and "english_only" in html
     assert "same-mix gap" in render_text(report)
+    markdown = render_markdown(report)
+    assert "Same-mix gap (pt)" in markdown
+    assert "<details><summary>Over-blocking by kind of test case</summary>" in markdown
+    assert "| hard | 50% | 50% |" in markdown
     json.dumps(report)  # the whole report must be serialisable
 
 
@@ -189,3 +193,6 @@ def test_overview_appears_with_several_guardrails(project):
     assert "<h2>Overview</h2>" in html
     assert html.index("<h2>Overview</h2>") < html.index("<h2>first</h2>")
     assert "20.0% *" in html  # the failing cell is marked
+    markdown = render_markdown(report)
+    assert "## Overview" in markdown and "| Group | first | second |" in markdown
+    assert "| `xx` | 20.0% ▲ | 0.0% |" in markdown

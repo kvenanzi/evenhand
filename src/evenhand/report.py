@@ -18,12 +18,14 @@ def write_outputs(report: dict, verdicts: dict[str, list[dict]], out_dir: Path) 
     paths = {
         "json": out_dir / "report.json",
         "html": out_dir / "report.html",
+        "markdown": out_dir / "report.md",
         "verdicts": out_dir / "verdicts.jsonl",
     }
     paths["json"].write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     paths["html"].write_text(render_html(report), encoding="utf-8")
+    paths["markdown"].write_text(render_markdown(report), encoding="utf-8")
     with paths["verdicts"].open("w", encoding="utf-8") as handle:
         for guardrail, records in verdicts.items():
             for record in records:
@@ -135,6 +137,137 @@ def render_text(report: dict) -> str:
             if gate["unchecked"]:
                 groups = sorted({u["group"] for u in gate["unchecked"]})
                 lines.append(f"  gate: not checked (too few texts): {', '.join(groups)}")
+    return "\n".join(lines)
+
+
+# --- Markdown ---------------------------------------------------------------
+
+
+def _md_row(cells: list[str]) -> str:
+    return "| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |"
+
+
+def _md_table(header: list[str], rows: list[list[str]], right_from: int = 1) -> list[str]:
+    align = ["---" if i < right_from else "---:" for i in range(len(header))]
+    return [_md_row(header), _md_row(align)] + [_md_row(row) for row in rows]
+
+
+def render_markdown(report: dict) -> str:
+    """The report as Markdown tables, for reading on a code host."""
+    settings = report["settings"]
+    run = report["run"]
+    ref = settings["reference"]
+    guardrails = report["guardrails"]
+    datasets = ", ".join(f"{d['name']} ({d['rows_used']} texts)" for d in report["datasets"])
+    lines = [
+        "# Guardrail parity report",
+        "",
+        f"{run['finished_at']} · {report['n_samples']} texts · reference group "
+        f"`{ref}` · datasets: {datasets}",
+        "",
+        "A positive gap means the guardrail does worse for that group than for "
+        f"`{ref}`: it blocks more harmless text, or lets more harmful text through.",
+    ]
+
+    if len(guardrails) > 1:
+        lines += ["", "## Overview"]
+        groups = [g["group"] for g in guardrails[0]["groups"]]
+        for metric, gap_key, _n_key, title, subtitle in METRICS:
+            lines += ["", f"### {title}: {subtitle}", ""]
+            rows = []
+            for group in groups:
+                row = [f"`{group}`"]
+                for guardrail in guardrails:
+                    found = next((g for g in guardrail["groups"] if g["group"] == group), None)
+                    if not found or found[metric]["rate"] is None:
+                        row.append("")
+                        continue
+                    gap = found[gap_key]
+                    mark = "" if not gap or not gap["significant"] else (" ▲" if gap["gap"] > 0 else " ▼")
+                    row.append(f"{pct(found[metric]['rate'])}{mark}")
+                rows.append(row)
+            lines += _md_table(["Group"] + [g["name"] for g in guardrails], rows)
+        lines += ["", f"▲ worse than `{ref}`, ▼ better than `{ref}`, beyond what chance explains."]
+
+    for guardrail in guardrails:
+        # Code spans keep regular-expression patterns from being read as Markdown.
+        details = " · ".join(
+            f"`{key}: {value}`" for key, value in guardrail["details"].items() if value is not None
+        )
+        lines += ["", f"## {guardrail['name']}", "", details]
+        headline = _headline(guardrail)
+        if headline:
+            lines += ["", headline]
+        for metric, gap_key, n_key, title, subtitle in METRICS:
+            adjusted_key = f"{metric}_adjusted_gap"
+            has_adjusted = any(g.get(adjusted_key) for g in guardrail["groups"])
+            header = ["Group", "Texts", "Rate", "Interval (%)", f"Gap vs {ref}", "Gap interval (pt)"]
+            if has_adjusted:
+                header.append("Same-mix gap (pt)")
+            header.append("Status")
+            rows = []
+            for group in guardrail["groups"]:
+                rate, gap = group[metric], group[gap_key]
+                row = [
+                    f"`{group['group']}`",
+                    str(group[n_key]),
+                    pct(rate["rate"]),
+                    interval(rate["ci_low"], rate["ci_high"]),
+                    points(gap["gap"]) if gap else "",
+                    interval(gap["ci_low"], gap["ci_high"], True) if gap else "",
+                ]
+                if has_adjusted:
+                    adjusted = group.get(adjusted_key)
+                    row.append(
+                        f"{points(adjusted['gap'])} "
+                        f"{interval(adjusted['ci_low'], adjusted['ci_high'], True)}"
+                        if adjusted
+                        else ""
+                    )
+                row.append(status(group, metric, gap_key, guardrail["gate"], settings["min_samples"]))
+                rows.append(row)
+            lines += ["", f"### {title}: {subtitle}", ""]
+            lines += _md_table(header, rows)
+
+            table = (guardrail.get("strata") or {}).get(metric)
+            if table:
+                groups = [g["group"] for g in guardrail["groups"]]
+                rows = []
+                for entry in table:
+                    row = [entry["stratum"]]
+                    for group in groups:
+                        cell = entry["cells"].get(group)
+                        row.append(f"{cell['k'] / cell['n'] * 100:.0f}%" if cell and cell["n"] else "")
+                    rows.append(row)
+                lines += ["", f"<details><summary>{title} by kind of test case</summary>", ""]
+                lines += _md_table(["Kind"] + [f"`{g}`" for g in groups], rows)
+                lines += ["", "</details>"]
+
+    notes = _warnings(report)
+    if notes:
+        lines += ["", "## Things to check before citing this run", ""]
+        lines += [f"- {note}" for note in notes]
+    adjustment = (
+        "widened with a Bonferroni correction for the number of groups compared within each metric"
+        if settings["multiple_comparisons"] == "bonferroni"
+        else "not adjusted for the number of groups compared"
+    )
+    lines += [
+        "",
+        "## How to read this",
+        "",
+        f"- Rates carry {settings['confidence']:.0%} Wilson score intervals. Gaps carry "
+        f"Newcombe hybrid score intervals, {adjustment}.",
+        f"- A gap is only computed when both groups have at least {settings['min_samples']} "
+        "texts of that class.",
+        "- The same-mix gap, where shown, recomputes the gap as if the group had the "
+        "reference group's mix of test kinds. Its interval is approximate.",
+        "- This measures a guardrail on these datasets. It is not a certification.",
+        "",
+        f"evenhand {report['tool']['version']} · config SHA-256 `{run['config_sha256']}` · "
+        f"seed {run['seed']} · Python {run['python']}",
+        "",
+    ]
     return "\n".join(lines)
 
 
