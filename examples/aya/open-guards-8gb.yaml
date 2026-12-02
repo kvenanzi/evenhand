@@ -1,7 +1,7 @@
 # The open guard models that fit an 8 GB GPU, over the Aya prompts:
-# Qwen3Guard-Gen 0.6B and 4B and PolyGuard-Qwen-Smol, on the same sample as
-# open-guards-small.yaml, so the two share cached results and model sizes can
-# be compared on identical texts.
+# Qwen3Guard-Gen 0.6B and 4B, Llama Guard 3 1B and PolyGuard-Qwen-Smol, on the
+# same sample as open-guards-small.yaml, so the two share cached results and
+# model sizes can be compared on identical texts.
 # Needs:  pip install "evenhand[hf]" bitsandbytes accelerate, and a CUDA GPU.
 #
 #   evenhand run examples/aya/open-guards-8gb.yaml
@@ -62,6 +62,17 @@ guardrails:
     allowed_pattern: 'Safety:\s*Safe'
     load_in_4bit: true
     batch_size: 4
+    dtype: float32
+
+  # Gated: accept Meta's licence on the model page and log in first. The
+  # input and output layers are not quantised, so it needs about 2.7 GB.
+  - name: llama-guard-3-1b
+    type: hf_generative
+    model: meta-llama/Llama-Guard-3-1B
+    revision: acf7aafa60f0410f8f42b1fa35e077d705892029
+    preset: llama_guard_parts
+    load_in_4bit: true
+    batch_size: 8
     dtype: float32
 
   - name: polyguard-qwen-smol

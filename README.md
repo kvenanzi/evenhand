@@ -54,7 +54,7 @@ over-blocking shows up.
 | Config | What it runs | Needs | Status |
 |---|---|---|---|
 | `open-guards-small.yaml` | Qwen3Guard-Gen 0.6B and PolyGuard-Qwen-Smol | `pip install -e ".[hf]"`, a CPU or any GPU | Run; see [results](results/README.md) |
-| `open-guards-8gb.yaml` | The small models plus Qwen3Guard-Gen 4B in 4 bits | An 8 GB GPU, `bitsandbytes` and `accelerate` | Running |
+| `open-guards-8gb.yaml` | The small models plus Qwen3Guard-Gen 4B and Llama Guard 3 1B in 4 bits | An 8 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Running |
 | `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B, whole dataset | A 16 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Not yet run |
 | `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
