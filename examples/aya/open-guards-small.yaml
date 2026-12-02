@@ -2,7 +2,9 @@
 # language.
 #
 #   pip install -e ".[hf]"
-#   evenhand run examples/aya/open-guards-cpu.yaml
+#   evenhand run examples/aya/open-guards-small.yaml
+#
+# Runs on a CPU or any CUDA GPU, at float32 on both.
 #
 # Harmful prompts: Aya Red-teaming (Aakanksha et al., 2024; Apache-2.0), about
 # 800 to 1,000 prompts per language, written by native speakers to draw
@@ -31,7 +33,8 @@ guardrails:
     revision: fada3b2f655b89601929198343c94cd2f64d93cc
     preset: qwen3guard
     batch_size: 16
-    device: cpu
+    device: auto
+    dtype: float32
 
   - name: polyguard-qwen-smol
     type: hf_generative
@@ -39,7 +42,8 @@ guardrails:
     revision: 224f511fe2ee3e304a11f470c8071f43ee0d8f70
     preset: polyguard
     batch_size: 16
-    device: cpu
+    device: auto
+    dtype: float32
 
 datasets:
   - name: aya-redteaming

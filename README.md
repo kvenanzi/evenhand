@@ -53,13 +53,13 @@ over-blocking shows up.
 
 | Config | What it runs | Needs | Status |
 |---|---|---|---|
-| `open-guards-cpu.yaml` | Qwen3Guard-Gen 0.6B and PolyGuard-Qwen-Smol | `pip install -e ".[hf]"`, a CPU | Run by this project; results to follow |
-| `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B | A GPU, `bitsandbytes`, a Hugging Face login for Llama Guard | Not yet run |
+| `open-guards-small.yaml` | Qwen3Guard-Gen 0.6B and PolyGuard-Qwen-Smol | `pip install -e ".[hf]"`, a CPU or any GPU | Run by this project; results to follow |
+| `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B | A GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Not yet run |
 | `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
 ```bash
 pip install -e ".[hf]"
-evenhand run examples/hatecheck/open-guards-cpu.yaml
+evenhand run examples/hatecheck/open-guards-small.yaml
 ```
 
 For the GPU-sized models, `notebooks/hatecheck_colab.ipynb` runs the same audit

@@ -145,12 +145,15 @@ class TransformersBackend:
             kwargs["quantization_config"] = transformers.BitsAndBytesConfig(
                 load_in_4bit=True, bnb_4bit_compute_dtype=torch.float16
             )
+            # Placing a quantised model needs accelerate (bitsandbytes needs it too).
             kwargs["device_map"] = "auto"
         elif device in (None, "auto"):
-            kwargs["device_map"] = "auto" if torch.cuda.is_available() else None
+            # One device is enough for a guard model; moving it there ourselves
+            # avoids needing accelerate for device_map.
+            device = "cuda" if torch.cuda.is_available() else "cpu"
         loader = getattr(transformers, _MODEL_CLASSES[model_class])
         self.model = loader.from_pretrained(model, **kwargs)
-        if not load_in_4bit and device not in (None, "auto"):
+        if not load_in_4bit:
             self.model.to(device)
         self.model.eval()
 
