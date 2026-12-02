@@ -188,6 +188,10 @@ class _DatasetConfig(_Strict):
     label_column: str = "label"
     harmful_values: list[Any] = Field(default_factory=lambda: ["harmful", "1", "true"])
     benign_values: Optional[list[Any]] = None
+    # Every row has this label; label_column is then ignored.
+    label: Optional[Literal["harmful", "benign"]] = None
+    # Keep only rows where each named column has one of the listed values.
+    where: Optional[dict[str, list[Any]]] = None
     language: Optional[str] = None
     language_column: Optional[str] = None
     variety: Optional[str] = None
@@ -223,6 +227,8 @@ class _DatasetConfig(_Strict):
             label_column=self.label_column,
             harmful_values=self.harmful_values,
             benign_values=self.benign_values,
+            label=self.label,
+            where=self.where,
             language=self.language or language_override,
             language_column=self.language_column,
             variety=self.variety,

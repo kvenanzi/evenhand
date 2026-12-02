@@ -24,6 +24,8 @@ def test_valid_config_defaults():
         (lambda c: c["guardrails"].append(dict(c["guardrails"][0])), "duplicate guardrail"),
         (lambda c: c["datasets"][0].update(language="en"), "exactly one of language"),
         (lambda c: c["datasets"][0].pop("language_column"), "exactly one of language"),
+        (lambda c: c["datasets"][0].update(label="toxic"), "datasets.0"),
+        (lambda c: c["datasets"][0].update(where={"kind": "original"}), "where"),
         (lambda c: c.update(gate={"max_fpr_gap": 2}), "gate.max_fpr_gap"),
         (lambda c: c.update(gate={"basis": "vibes"}), "gate.basis"),
     ],

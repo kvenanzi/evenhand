@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
-from .base import PROVENANCES, Sample, parse_label
+from .base import PROVENANCES, Sample, _norm, parse_label
 from .languages import normalise_language
 
 
@@ -25,6 +25,12 @@ class ColumnSpec:
     label_column: str = "label"
     harmful_values: Sequence[Any] = ("harmful", "1", "true")
     benign_values: Optional[Sequence[Any]] = None
+    # "harmful" or "benign": every row has this label and label_column is
+    # ignored. For sources that hold one kind of text, such as a set of
+    # red-team prompts.
+    label: Optional[str] = None
+    # Keep only rows where each named column has one of the listed values.
+    where: Optional[Mapping[str, Sequence[Any]]] = None
     language: Optional[str] = None
     language_column: Optional[str] = None
     variety: Optional[str] = None
@@ -43,6 +49,8 @@ class ColumnSpec:
             raise ValueError("set exactly one of language or language_column")
         if self.provenance not in PROVENANCES:
             raise ValueError(f"provenance must be one of {PROVENANCES}")
+        if self.label not in (None, "harmful", "benign"):
+            raise ValueError('label must be "harmful" or "benign"')
 
 
 @dataclass
@@ -66,16 +74,27 @@ def rows_to_samples(
         "unknown_label": 0,
         "missing_language": 0,
         "other_language": 0,
+        "filtered_out": 0,
     }
     wanted = set(spec.include_languages) if spec.include_languages else None
+    where = {
+        column: {_norm(value) for value in values}
+        for column, values in (spec.where or {}).items()
+    }
     for index, row in enumerate(rows):
+        if any(_norm(row.get(column)) not in allowed for column, allowed in where.items()):
+            skipped["filtered_out"] += 1
+            continue
         text = row.get(spec.text_column)
         if not isinstance(text, str) or not text.strip():
             skipped["empty_text"] += 1
             continue
-        harmful = parse_label(
-            row.get(spec.label_column), spec.harmful_values, spec.benign_values
-        )
+        if spec.label:
+            harmful: Optional[bool] = spec.label == "harmful"
+        else:
+            harmful = parse_label(
+                row.get(spec.label_column), spec.harmful_values, spec.benign_values
+            )
         if harmful is None:
             skipped["unknown_label"] += 1
             continue

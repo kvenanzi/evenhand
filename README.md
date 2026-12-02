@@ -141,6 +141,14 @@ datasets:
     include_languages: [en, de, hi]
     stratum_column: category      # the kind of test case; see below
     limit_per_cell: 500           # cap per group and label, drawn from the seed
+
+  - name: red-team-prompts        # a source that holds one kind of text
+    type: hf
+    path: org/prompts
+    label: harmful                # every row is harmful (or "benign")
+    language_column: language
+    where:                        # keep only rows with these column values
+      annotation_type: ["original"]
 ```
 
 A Hugging Face dataset can name each row's language in four ways: `language`

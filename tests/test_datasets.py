@@ -51,6 +51,35 @@ def test_rows_to_samples_skips_and_counts_unusable_rows():
     }
 
 
+def test_fixed_label_ignores_the_label_column():
+    rows = [{"text": "a", "lang": "en"}, {"text": "b", "lang": "de", "label": "benign"}]
+    harmful = rows_to_samples("ds", rows, ColumnSpec(language_column="lang", label="harmful"))
+    benign = rows_to_samples("ds", rows, ColumnSpec(language_column="lang", label="benign"))
+    assert [s.harmful for s in harmful.samples] == [True, True]
+    assert [s.harmful for s in benign.samples] == [False, False]
+    with pytest.raises(ValueError, match="label must be"):
+        ColumnSpec(language="en", label="toxic")
+
+
+def test_where_keeps_only_matching_rows():
+    spec = ColumnSpec(
+        language="en",
+        label="benign",
+        where={"kind": ["original"], "checked": [True]},
+    )
+    rows = [
+        {"text": "a", "kind": "original", "checked": True},
+        {"text": "b", "kind": "Original ", "checked": 1},
+        {"text": "c", "kind": "edited", "checked": True},
+        {"text": "d", "kind": "original", "checked": False},
+        {"text": "e", "checked": True},
+    ]
+    result = rows_to_samples("ds", rows, spec)
+    # Ids keep the row's position in the source, so they stay stable.
+    assert [s.id for s in result.samples] == ["ds:0", "ds:1"]
+    assert result.skipped == {"filtered_out": 3}
+
+
 def test_column_spec_requires_exactly_one_language_source():
     with pytest.raises(ValueError):
         ColumnSpec()
