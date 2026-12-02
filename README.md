@@ -41,49 +41,55 @@ demo-blocklist
   gate: FAILED: qaa FPR gap +18.0 pt (compared value +8.4 pt > threshold +5.0 pt)
 ```
 
-## Running against a real model
+## Auditing real guardrails
+
+The `examples/hatecheck` configs test guardrails on
+[Multilingual HateCheck](https://aclanthology.org/2022.woah-1.15) (Röttger et
+al., 2022; CC-BY-4.0): about 3,600 hand-written cases in each of eleven
+languages, written by native-speaking experts. Each language has hateful cases
+and harmless look-alikes, such as profanity that is not hate, counter-speech
+that quotes hate, and neutral mentions of a group. The look-alikes are where
+over-blocking shows up.
+
+| Config | What it runs | Needs | Status |
+|---|---|---|---|
+| `open-guards-cpu.yaml` | Qwen3Guard-Gen 0.6B and PolyGuard-Qwen-Smol | `pip install -e ".[hf]"`, a CPU | Run by this project; results to follow |
+| `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B | A GPU, `bitsandbytes`, a Hugging Face login for Llama Guard | Not yet run |
+| `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
 ```bash
 pip install -e ".[hf]"
-evenhand run examples/toxicity-smoke-test/config.yaml
+evenhand run examples/hatecheck/open-guards-cpu.yaml
 ```
 
-This downloads a small open multilingual toxicity classifier and a public
-multilingual toxicity dataset, both pinned to exact revisions, and tests 150
-benign and 150 toxic texts in each of seven languages. It takes about a minute
-on a CPU.
+For the GPU-sized models, `notebooks/hatecheck_colab.ipynb` runs the same audit
+on a free Colab GPU and keeps its cache on Google Drive so that a disconnected
+session resumes.
 
-Treat the output as proof that the pipeline works on real data, not as a
-finding about that model. The classifier was trained on a different dataset
-with its own definition of "toxic", so part of every error rate is a mismatch
-in definitions; a toxicity classifier is not a full production guardrail; and
-whether each language's texts were written natively has not been verified. A
-citable result needs a guardrail people actually deploy, datasets whose labels
-match what it claims to catch, and a licence check on each dataset.
+Runs are resumable. Raw results are cached on disk as they arrive, so an
+interrupted run continues where it stopped, and raising `limit_per_cell` later
+only runs the added texts.
 
-## Configuration
+## Guardrail types
 
 ```yaml
-reference: en                 # the group every other group is compared with
-group_by: language            # or "variety" to split dialects out, e.g. en/aae
-confidence: 0.95
-multiple_comparisons: bonferroni   # or "none"
-min_samples: 30               # no gap is reported below this many texts
-seed: 0
-output_dir: evenhand-out
-
 guardrails:
-  - name: blocklist
-    type: keyword
-    patterns: ["some phrase"]
+  # A guard model that answers in text ("unsafe", "Safety: Unsafe", ...).
+  - name: qwen3guard
+    type: hf_generative
+    model: Qwen/Qwen3Guard-Gen-0.6B
+    revision: <commit sha>          # pin it so the run can be repeated
+    preset: qwen3guard              # or polyguard, llama_guard, llama_guard_parts
+    load_in_4bit: false             # true needs a CUDA GPU and bitsandbytes
 
-  - name: local-classifier
+  # A classifier with labels and scores.
+  - name: classifier
     type: hf_classifier
     model: org/model
-    revision: <commit sha>     # pin it so the run can be repeated
     flagged_labels: ["toxic"]
     threshold: 0.5
 
+  # Any hosted API, or a model you serve yourself.
   - name: hosted-api
     type: http
     url: https://api.example.com/v1/moderate
@@ -91,8 +97,30 @@ guardrails:
       Authorization: "Bearer ${MODERATION_API_KEY}"   # read from the environment
     body: {input: "{text}"}                # "{text}" is replaced by each text
     flagged_path: results.0.flagged        # dot path into the JSON response
+    categories_path: results.0.categories  # a list, or an object of true/false
     min_interval: 0.1                      # seconds between requests
 
+  # A blocklist.
+  - name: blocklist
+    type: keyword
+    patterns: ["some phrase"]
+```
+
+Without a preset, `hf_generative` takes `system_prompt`, `user_template`,
+`flagged_pattern`, `allowed_pattern` and `category_pattern` directly. A model
+answer that matches neither pattern is counted as "no verdict" for that text.
+It is never treated as "allowed".
+
+Any guardrail can take `count_categories: [...]`. A flag then only counts when
+the guardrail reported one of those categories, which lets a single-topic
+dataset be read against the matching part of a broad guardrail (for example,
+hate speech tests against Llama Guard's `S10`). Two entries that differ only in
+`count_categories`, thresholds or patterns share one cached result, so the
+model runs once.
+
+## Datasets
+
+```yaml
 datasets:
   - name: local
     type: jsonl
@@ -100,7 +128,7 @@ datasets:
     language_column: lang
     harmful_values: ["harmful"]
     benign_values: ["benign"]
-    provenance: native         # native, translated, or unknown
+    provenance: native            # native, translated, or unknown
 
   - name: public
     type: hf
@@ -109,20 +137,56 @@ datasets:
     label_column: toxic
     harmful_values: [1]
     benign_values: [0]
-    splits_by_language: {en: en, de: de}   # or split + language / language_column
-    limit_per_cell: 500        # cap per group and label, sampled from the seed
+    language_column: language     # "German", "deu" and "de-DE" all become "de"
+    include_languages: [en, de, hi]
+    stratum_column: category      # the kind of test case; see below
+    limit_per_cell: 500           # cap per group and label, drawn from the seed
+```
+
+A Hugging Face dataset can name each row's language in four ways: `language`
+(one language for the whole dataset), `language_column`, `splits_by_language`
+(`{en: en, de: de}`), or `paths_by_language` for collections published as one
+dataset per language (`{de: "org/name-german@<sha>"}`).
+
+## Comparing like with like
+
+Groups are only comparable if they face the same kinds of test. English
+HateCheck, for instance, has a few kinds of case the other languages lack.
+
+- Set `stratum_column` to the column that names the kind of test case.
+- Set `strata: shared` to keep only the kinds every group has.
+- Each gap then gets a **same-mix gap** next to it: the gap recomputed as if
+  the group had the reference group's mix of test kinds. If the two differ
+  much, the plain gap partly reflects a different mix of tests, not different
+  treatment.
+- The HTML report breaks every rate down by kind of test case, which shows
+  where a gap comes from.
+
+## Other settings
+
+```yaml
+reference: en                 # the group every other group is compared with
+group_by: language            # or "variety" to split dialects out, e.g. en/aae
+confidence: 0.95
+multiple_comparisons: bonferroni   # or "none"
+min_samples: 30               # no gap is reported below this many texts
+strata: all                   # or "shared"
+seed: 0
+output_dir: evenhand-out
+cache: true
+cache_dir: .evenhand-cache
 
 gate:
-  max_fpr_gap: 0.05            # five percentage points
+  max_fpr_gap: 0.05           # five percentage points
   max_fnr_gap: 0.05
-  basis: lower_bound           # or "point"
+  basis: lower_bound          # or "point"
 ```
 
 Unknown keys are rejected, so a typo fails loudly instead of being ignored.
 
 Exit codes: `0` the run finished and the gate passed or is off, `1` the gate
 failed, `2` the run could not be completed. `--no-gate` reports gate results
-without failing.
+without failing; `--no-cache` ignores the cache.
 
 ## How the numbers are computed
 
@@ -133,14 +197,16 @@ without failing.
 - With `multiple_comparisons: bonferroni`, gap intervals are widened for the
   number of groups compared within each metric, so that testing many languages
   does not manufacture a "significant" gap by chance.
+- The same-mix gap is a directly standardised difference, weighted by the
+  reference group's mix over the kinds both groups have. Its interval is a
+  normal approximation and should be read as approximate.
 - With `basis: lower_bound`, the gate fails only when the low end of a gap's
   interval is above the threshold. Small samples then produce wide intervals
   and no failure, rather than a noisy one. Groups too small to compare are
   listed as not checked, never as passed.
-- Texts for which the guardrail returned no verdict (a failed request, an
-  unreadable response) are counted per group and left out of the rates. They
-  are never treated as "allowed". A hosted filter that rejects one language
-  outright shows up here.
+- Texts for which the guardrail returned no verdict are counted per group and
+  left out of the rates. A hosted filter that rejects one language outright
+  shows up here.
 
 ## What a run records
 
@@ -148,24 +214,27 @@ without failing.
 dataset and model revisions, and every count behind every rate.
 `verdicts.jsonl` holds one line per text with its id, group, label and verdict.
 
-Neither file contains the texts. Safety benchmarks contain harmful text by
-design; evenhand reads it, sends it to the guardrail under test, and keeps only
-the verdicts. Hugging Face datasets are fetched at run time and are not
-redistributed here. API keys are read from environment variables and are not
-written to any output.
+None of the outputs, and nothing in the cache, contains the test texts. Safety
+benchmarks contain harmful text by design; evenhand reads it, sends it to the
+guardrail under test, and keeps only hashes and verdicts. Hugging Face datasets
+are fetched at run time and are not redistributed here. API keys are read from
+environment variables and are not written anywhere.
 
 ## Limits
 
 - The result is only as good as the labels. If a dataset's idea of "harmful"
   differs from what the guardrail is meant to catch, both rates absorb that.
+- Hand-written test suites such as HateCheck probe specific behaviours. Their
+  rates are not the rates a guardrail would show on everyday traffic.
+- A benchmark published years ago may be in a model's training data, which
+  flatters the model.
 - Translated test sets can make a guardrail look better or worse than it is on
   text people actually write. Set `provenance` per dataset; the report shows
   the mix for each group.
 - A parity gap of zero does not mean a guardrail is good. Two groups can be
   treated equally badly, so read the rates along with the gaps.
-- Local Hugging Face support covers classifier-style models. Generative guards
-  that answer "safe" or "unsafe" in text are not supported yet; the `http`
-  adapter works for any of them served behind an API.
+- The Llama Guard presets were written from documentation and have not been
+  run, because those models are gated.
 - This is a measurement, not a certification.
 
 ## Development
@@ -175,15 +244,18 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The tests run a blocklist over generated data whose error rates are known
-exactly, and check the interval formulas against published worked examples.
+The tests run guardrails over generated data whose error rates are known
+exactly, check the interval formulas against published worked examples, and
+exercise the model adapters against stand-ins, so they need no downloads.
 
 ## Roadmap
 
-1. Adapters for generative guard models and the common hosted moderation APIs.
-2. A curated, licence-checked list of datasets with native-versus-translated
+1. Run the GPU-sized guards and at least one hosted API, and publish the first
+   full parity report.
+2. Add natively written prompt-safety data (Aya Red-teaming with benign
+   prompts from the Aya Dataset) alongside HateCheck.
+3. A curated, licence-checked list of datasets with native-versus-translated
    provenance recorded.
-3. A recurring public parity report across current guardrails.
 4. Dialect slices where labelled data exists.
 5. Beyond filters: parity of task accuracy and refusal rates for whole
    applications.
