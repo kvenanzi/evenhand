@@ -56,7 +56,7 @@ over-blocking shows up.
 | `open-guards-small.yaml` | Qwen3Guard-Gen 0.6B and PolyGuard-Qwen-Smol | `pip install -e ".[hf]"`, a CPU or any GPU | Run; see [results](results/README.md) |
 | `open-guards-8gb.yaml` | The small models plus Qwen3Guard-Gen 4B and Llama Guard 3 1B in 4 bits | An 8 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Run; see [results](results/README.md) |
 | `open-guards-full.yaml` | Qwen3Guard-Gen 0.6B, Llama Guard 3 1B and PolyGuard over all 32,141 shared cases | As above | Run; see [results](results/README.md) |
-| `open-guards-gpu.yaml` | Qwen3Guard-Gen 4B, Llama Guard 3 8B, Llama Guard 4 12B, whole dataset | A 16 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Not yet run |
+| `open-guards-colab.yaml` and `open-guards-colab-full.yaml` | Qwen3Guard-Gen 4B (16 bits) and 8B, Llama Guard 3 8B, Llama Guard 4 12B, PolyGuard-Qwen 7B | A 24 GB GPU with bfloat16 (a Colab L4 or A100), a Hugging Face login for Llama Guard | Ready; not yet run |
 | `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
 ```bash
@@ -69,9 +69,12 @@ people wrote in their own language: harmful ones from Aya Red-teaming and
 ordinary ones from the Aya Dataset, in eight languages. The findings from both
 are in [results](results/README.md).
 
-For the GPU-sized models, `notebooks/hatecheck_colab.ipynb` runs the same audit
-on a free Colab GPU and keeps its cache on Google Drive so that a disconnected
-session resumes.
+For the larger models, `notebooks/colab_guards.ipynb` runs the Colab configs
+for both datasets on a Colab L4 or A100. It tries each model on a few texts
+before its long run, keeps the cache on Google Drive so that a disconnected
+session resumes, and ends with one zip of results;
+`notebooks/import_colab_results.py` merges that zip into the local caches so
+the reports can be rebuilt from the committed configs.
 
 Runs are resumable. Raw results are cached on disk as they arrive, so an
 interrupted run continues where it stopped, and raising `limit_per_cell` later
