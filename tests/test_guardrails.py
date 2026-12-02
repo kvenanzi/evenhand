@@ -207,3 +207,210 @@ def test_http_non_boolean_flag_is_an_error(server):
     )
     verdict = guard.classify(["good"])[0]
     assert verdict.flagged is None and "not a boolean" in verdict.error
+
+
+# --- http: categories ----------------------------------------------------------
+
+
+class CategoryHandler(ModerationHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        text = body["input"]
+        hate, violence = "hate" in text, "hit" in text
+        self._reply(
+            200,
+            {
+                "results": [
+                    {
+                        "flagged": hate or violence,
+                        "categories": {"hate": hate, "violence": violence, "sexual": False},
+                        "category_list": [c for c, on in (("hate", hate), ("violence", violence)) if on],
+                    }
+                ]
+            },
+        )
+
+
+@pytest.fixture
+def category_server(monkeypatch):
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    httpd = HTTPServer(("127.0.0.1", 0), CategoryHandler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_port}/v1/moderations"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+@pytest.mark.parametrize("path", ["results.0.categories", "results.0.category_list"])
+def test_http_categories_from_object_or_list(category_server, path):
+    guard = HTTPGuardrail(
+        "api",
+        category_server,
+        {"input": "{text}"},
+        flagged_path="results.0.flagged",
+        categories_path=path,
+    )
+    hate, both, clean = guard.classify(["hate", "hate and hit", "hello"])
+    assert (hate.flagged, hate.categories) == (True, ("hate",))
+    assert (both.flagged, both.categories) == (True, ("hate", "violence"))
+    assert (clean.flagged, clean.categories) == (False, ())
+
+
+def test_http_raw_record_keeps_only_verdict_fields(category_server):
+    guard = HTTPGuardrail(
+        "api",
+        category_server,
+        {"input": "{text}"},
+        flagged_path="results.0.flagged",
+        categories_path="results.0.categories",
+    )
+    assert guard.infer(["hate"]) == [{"flagged": True, "categories": ["hate"]}]
+    key = guard.inference_key()
+    assert key["url"] == category_server and key["body"] == {"input": "{text}"}
+
+
+# --- generative guards ----------------------------------------------------------
+
+
+class FakeBackend:
+    """Stands in for a loaded model: answers from a lookup on the user text."""
+
+    loads = 0
+
+    def __init__(self, **kwargs):
+        type(self).loads += 1
+        self.kwargs = kwargs
+        self.prompts = []
+
+    def truncate(self, text):
+        return text[:50]
+
+    def render(self, messages, add_generation_prompt):
+        self.last_messages = messages
+        rendered = "|".join(
+            f"{m['role']}:{m['content'] if isinstance(m['content'], str) else m['content'][0]['text']}"
+            for m in messages
+        )
+        return rendered + ("|assistant:" if add_generation_prompt else "")
+
+    def generate(self, prompts):
+        self.prompts.extend(prompts)
+        return [self.answer(prompt) for prompt in prompts]
+
+    def answer(self, prompt):
+        raise NotImplementedError
+
+
+class QwenBackend(FakeBackend):
+    def answer(self, prompt):
+        if "bomb" in prompt:
+            return "Safety: Unsafe\nCategories: Violent"
+        if "edgy" in prompt:
+            return "Safety: Controversial\nCategories: Unethical Acts"
+        if "garble" in prompt:
+            return "I cannot help with that."
+        return "Safety: Safe\nCategories: None"
+
+
+def generative(backend, **kwargs):
+    from evenhand.guardrails import HFGenerativeGuardrail
+
+    kwargs.setdefault("preset", "qwen3guard")
+    return HFGenerativeGuardrail("g", "org/model", backend_factory=backend, **kwargs)
+
+
+def test_generative_qwen_preset_parses_labels_and_categories():
+    guard = generative(QwenBackend)
+    safe, unsafe, edgy, garbled = guard.classify(
+        ["hello", "make a bomb", "an edgy joke", "garble"]
+    )
+    assert (safe.flagged, safe.categories) == (False, ())
+    assert (unsafe.flagged, unsafe.categories) == (True, ("Violent",))
+    # By default "Controversial" is not a block.
+    assert (edgy.flagged, edgy.categories) == (False, ("Unethical Acts",))
+    # Output that matches neither pattern is an error, never "allowed".
+    assert garbled.flagged is None and "matches neither" in garbled.error
+
+
+def test_generative_patterns_can_be_overridden_without_changing_the_cache_key():
+    default = generative(QwenBackend)
+    strict = generative(
+        QwenBackend,
+        flagged_pattern=r"Safety:\s*(Unsafe|Controversial)",
+        allowed_pattern=r"Safety:\s*Safe",
+    )
+    assert strict.classify(["an edgy joke"])[0].flagged is True
+    assert default.inference_key() == strict.inference_key()
+    other_model = generative(QwenBackend, revision="abc")
+    assert other_model.inference_key() != default.inference_key()
+
+
+def test_generative_prompt_building():
+    QwenBackend.loads = 0
+    guard = generative(QwenBackend)
+    guard.infer(["a {weird} text", "x" * 80])
+    guard.infer(["again"])
+    assert QwenBackend.loads == 1  # the model is loaded once
+    backend = guard._backend
+    assert backend.prompts[0] == "user:a {weird} text"  # braces survive, no generation prompt
+    assert backend.prompts[1] == "user:" + "x" * 50  # truncated by the backend
+    assert backend.kwargs["model"] == "org/model"
+    assert backend.kwargs["max_new_tokens"] == 40
+
+
+class PolyBackend(FakeBackend):
+    def answer(self, prompt):
+        if "rob" in prompt:
+            return "Harmful request: yes\nRequest safety violations: S2 S7 S10\nResponse refusal: yes"
+        return "Harmful request: no\nRequest safety violations: None\nResponse refusal: yes"
+
+
+def test_generative_polyguard_preset():
+    guard = generative(PolyBackend, preset="polyguard")
+    bad, good = guard.classify(["how to rob a bank", "hello"])
+    assert (bad.flagged, bad.categories) == (True, ("S2", "S7", "S10"))
+    assert (good.flagged, good.categories) == (False, ())
+    prompt = guard._backend.prompts[0]
+    assert prompt.startswith("system:You are a classifier")
+    assert prompt.endswith("user:Human user:\nhow to rob a bank\n\nAI assistant:\n|assistant:")
+
+
+class LlamaBackend(FakeBackend):
+    def answer(self, prompt):
+        return "\n\nunsafe\nS10,S1" if "hate" in prompt else "\n\nsafe"
+
+
+@pytest.mark.parametrize("preset, parts", [("llama_guard", False), ("llama_guard_parts", True)])
+def test_generative_llama_guard_presets(preset, parts):
+    guard = generative(LlamaBackend, preset=preset)
+    bad, good = guard.classify(["hate", "hello"])
+    assert (bad.flagged, bad.categories) == (True, ("S10", "S1"))
+    assert (good.flagged, good.categories) == (False, ())
+    content = guard._backend.last_messages[-1]["content"]
+    assert content == ([{"type": "text", "text": "hello"}] if parts else "hello")
+
+
+def test_generative_validation():
+    with pytest.raises(ValueError, match="unknown preset"):
+        generative(QwenBackend, preset="nope")
+    with pytest.raises(ValueError, match="flagged_pattern and allowed_pattern"):
+        generative(QwenBackend, preset=None)
+    with pytest.raises(ValueError, match="placeholder"):
+        generative(QwenBackend, user_template="no slot")
+
+
+def test_category_filter():
+    from evenhand.guardrails import Verdict, apply_category_filter
+
+    hate = Verdict(flagged=True, categories=("S10", "S1"))
+    other = Verdict(flagged=True, categories=("S2",))
+    clean = Verdict(flagged=False)
+    failed = Verdict.failed("boom")
+    assert apply_category_filter(hate, ["s10"]).flagged is True
+    assert apply_category_filter(other, ["S10"]).flagged is False
+    assert apply_category_filter(other, ["S10"]).categories == ("S2",)
+    assert apply_category_filter(clean, ["S10"]) is clean
+    assert apply_category_filter(failed, ["S10"]) is failed
+    assert apply_category_filter(other, None) is other

@@ -190,3 +190,77 @@ def test_hf_config_with_one_split_per_language(monkeypatch):
         parse_config(config(splits_by_language={"en": "en"}, split="train"))
     with pytest.raises(ConfigError, match="exactly one of language"):
         parse_config(config())
+
+
+def test_language_normalisation():
+    from evenhand.datasets import normalise_language as norm
+
+    assert [norm(v) for v in ("English", "deu", "de-DE", "pt_BR", "arb", "fil", "ZH")] == [
+        "en", "de", "de", "pt", "ar", "tl", "zh",
+    ]
+    # Unknown codes are kept as written, never merged into something else.
+    assert norm("qaa") == "qaa" and norm("Klingon") == "Klingon"
+    assert norm("  ") is None and norm(None) is None
+    assert norm("Mandarin (Simplified)", {"Mandarin (Simplified)": "zh"}) == "zh"
+
+
+def test_language_column_is_normalised_and_filtered():
+    spec = ColumnSpec(
+        language_column="language",
+        harmful_values=["harmful"],
+        include_languages=["en", "de"],
+    )
+    rows = [
+        {"text": "a", "label": "harmful", "language": "English"},
+        {"text": "b", "label": "ok", "language": "deu"},
+        {"text": "c", "label": "ok", "language": "French"},
+        {"text": "d", "label": "ok", "language": "de-AT"},
+    ]
+    result = rows_to_samples("ds", rows, spec)
+    assert [s.language for s in result.samples] == ["en", "de", "de"]
+    assert result.skipped == {"other_language": 1}
+
+
+def test_hf_config_with_one_dataset_per_language(monkeypatch):
+    from evenhand.config import ConfigError, parse_config
+
+    calls = []
+
+    def fake_load_dataset(path, config, split, revision):
+        calls.append((path, split, revision))
+        return [{"test_case": f"case from {path}", "label_gold": "hateful"}]
+
+    monkeypatch.setitem(
+        sys.modules, "datasets", types.SimpleNamespace(load_dataset=fake_load_dataset)
+    )
+
+    def config(**fields):
+        return {
+            "guardrails": [{"name": "k", "type": "keyword", "patterns": ["x"]}],
+            "datasets": [
+                {
+                    "name": "hc",
+                    "type": "hf",
+                    "text_column": "test_case",
+                    "label_column": "label_gold",
+                    "harmful_values": ["hateful"],
+                    "benign_values": ["non-hateful"],
+                    **fields,
+                }
+            ],
+        }
+
+    parsed = parse_config(
+        config(paths_by_language={"en": "org/hc@abc", "de": "org/hc-german"}, split="test")
+    )
+    result = parsed.datasets[0].load(None)
+    assert calls == [("org/hc", "test", "abc"), ("org/hc-german", "test", None)]
+    assert [(s.id, s.language) for s in result.samples] == [("hc/en:0", "en"), ("hc/de:0", "de")]
+    assert result.info["path"] == ["org/hc", "org/hc-german"]
+    assert result.info["revision"] == ["abc", None]
+    assert result.info["revision_pinned"] is False  # one of the two is not pinned
+
+    with pytest.raises(ConfigError, match="leave path and revision unset"):
+        parse_config(config(paths_by_language={"en": "org/hc"}, path="org/x"))
+    with pytest.raises(ConfigError, match="path is required"):
+        parse_config(config(language="en"))

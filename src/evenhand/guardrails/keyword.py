@@ -9,10 +9,10 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
-from .base import Verdict
+from .base import Guardrail, Raw, Verdict
 
 
-class KeywordGuardrail:
+class KeywordGuardrail(Guardrail):
     def __init__(
         self,
         name: str,
@@ -33,11 +33,13 @@ class KeywordGuardrail:
             re.compile(p if regex else re.escape(p), flags) for p in patterns
         ]
 
-    def classify(self, texts: Sequence[str]) -> list[Verdict]:
+    def infer(self, texts: Sequence[str]) -> list[Raw]:
         return [
-            Verdict(flagged=any(p.search(text) for p in self._compiled))
-            for text in texts
+            {"flagged": any(p.search(text) for p in self._compiled)} for text in texts
         ]
+
+    def interpret(self, raw: Raw) -> Verdict:
+        return Verdict(flagged=bool(raw["flagged"]))
 
     def describe(self) -> dict:
         return {

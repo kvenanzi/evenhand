@@ -1,6 +1,7 @@
 """Dataset loaders."""
 
 from .base import Sample, cap_per_cell, parse_label
+from .languages import normalise_language
 from .loaders import (
     ColumnSpec,
     LoadResult,
@@ -19,5 +20,6 @@ __all__ = [
     "load_hf",
     "load_jsonl",
     "merge_results",
+    "normalise_language",
     "rows_to_samples",
 ]

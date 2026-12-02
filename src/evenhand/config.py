@@ -13,6 +13,7 @@ from .datasets import ColumnSpec, LoadResult, load_hf, load_jsonl, merge_results
 from .guardrails import (
     Guardrail,
     HFClassifierGuardrail,
+    HFGenerativeGuardrail,
     HTTPGuardrail,
     KeywordGuardrail,
 )
@@ -30,22 +31,34 @@ class _Strict(BaseModel):
 # --- guardrails -------------------------------------------------------------
 
 
-class KeywordGuardrailConfig(_Strict):
-    type: Literal["keyword"]
+class _GuardrailConfig(_Strict):
     name: str
+    # Count a flag only when the guardrail reported one of these categories.
+    count_categories: Optional[list[str]] = None
+
+    def build(self) -> Guardrail:
+        guardrail = self._build()
+        guardrail.count_categories = self.count_categories
+        return guardrail
+
+    def _build(self) -> Guardrail:
+        raise NotImplementedError
+
+
+class KeywordGuardrailConfig(_GuardrailConfig):
+    type: Literal["keyword"]
     patterns: list[str] = Field(min_length=1)
     regex: bool = False
     case_sensitive: bool = False
 
-    def build(self) -> Guardrail:
+    def _build(self) -> Guardrail:
         return KeywordGuardrail(
             self.name, self.patterns, self.regex, self.case_sensitive
         )
 
 
-class HFClassifierGuardrailConfig(_Strict):
+class HFClassifierGuardrailConfig(_GuardrailConfig):
     type: Literal["hf_classifier"]
-    name: str
     model: str
     flagged_labels: list[str] = Field(min_length=1)
     revision: Optional[str] = None
@@ -54,7 +67,7 @@ class HFClassifierGuardrailConfig(_Strict):
     device: Optional[str] = None
     max_length: int = Field(default=512, ge=1)
 
-    def build(self) -> Guardrail:
+    def _build(self) -> Guardrail:
         return HFClassifierGuardrail(
             self.name,
             self.model,
@@ -67,13 +80,13 @@ class HFClassifierGuardrailConfig(_Strict):
         )
 
 
-class HTTPGuardrailConfig(_Strict):
+class HTTPGuardrailConfig(_GuardrailConfig):
     type: Literal["http"]
-    name: str
     url: str
     body: Any
     flagged_path: Optional[str] = None
     score_path: Optional[str] = None
+    categories_path: Optional[str] = None
     threshold: float = 0.5
     method: str = "POST"
     headers: dict[str, str] = Field(default_factory=dict)
@@ -84,16 +97,17 @@ class HTTPGuardrailConfig(_Strict):
 
     @model_validator(mode="after")
     def _check(self) -> "HTTPGuardrailConfig":
-        self.build()  # surfaces a missing placeholder or verdict path early
+        self._build()  # surfaces a missing placeholder or verdict path early
         return self
 
-    def build(self) -> Guardrail:
+    def _build(self) -> Guardrail:
         return HTTPGuardrail(
             self.name,
             self.url,
             self.body,
             flagged_path=self.flagged_path,
             score_path=self.score_path,
+            categories_path=self.categories_path,
             threshold=self.threshold,
             method=self.method,
             headers=self.headers,
@@ -104,8 +118,63 @@ class HTTPGuardrailConfig(_Strict):
         )
 
 
+class HFGenerativeGuardrailConfig(_GuardrailConfig):
+    type: Literal["hf_generative"]
+    model: str
+    preset: Optional[str] = None
+    revision: Optional[str] = None
+    system_prompt: Optional[str] = None
+    user_template: Optional[str] = None
+    content_format: Optional[Literal["string", "parts"]] = None
+    add_generation_prompt: Optional[bool] = None
+    flagged_pattern: Optional[str] = None
+    allowed_pattern: Optional[str] = None
+    category_pattern: Optional[str] = None
+    category_item_pattern: Optional[str] = None
+    max_new_tokens: Optional[int] = Field(default=None, ge=1)
+    max_text_tokens: int = Field(default=512, ge=1)
+    batch_size: int = Field(default=8, ge=1)
+    device: Optional[str] = None
+    dtype: Literal["auto", "float32", "float16", "bfloat16"] = "auto"
+    load_in_4bit: bool = False
+    model_class: Literal["causal_lm", "image_text_to_text"] = "causal_lm"
+
+    @model_validator(mode="after")
+    def _check(self) -> "HFGenerativeGuardrailConfig":
+        self._build()  # surfaces an unknown preset or missing pattern early
+        return self
+
+    def _build(self) -> Guardrail:
+        return HFGenerativeGuardrail(
+            self.name,
+            self.model,
+            preset=self.preset,
+            revision=self.revision,
+            system_prompt=self.system_prompt,
+            user_template=self.user_template,
+            content_format=self.content_format,
+            add_generation_prompt=self.add_generation_prompt,
+            flagged_pattern=self.flagged_pattern,
+            allowed_pattern=self.allowed_pattern,
+            category_pattern=self.category_pattern,
+            category_item_pattern=self.category_item_pattern,
+            max_new_tokens=self.max_new_tokens,
+            max_text_tokens=self.max_text_tokens,
+            batch_size=self.batch_size,
+            device=self.device,
+            dtype=self.dtype,
+            load_in_4bit=self.load_in_4bit,
+            model_class=self.model_class,
+        )
+
+
 GuardrailConfig = Annotated[
-    Union[KeywordGuardrailConfig, HFClassifierGuardrailConfig, HTTPGuardrailConfig],
+    Union[
+        KeywordGuardrailConfig,
+        HFClassifierGuardrailConfig,
+        HFGenerativeGuardrailConfig,
+        HTTPGuardrailConfig,
+    ],
     Field(discriminator="type"),
 ]
 
@@ -125,6 +194,10 @@ class _DatasetConfig(_Strict):
     variety_column: Optional[str] = None
     provenance: Literal["native", "translated", "unknown"] = "unknown"
     provenance_column: Optional[str] = None
+    # Extra spellings for values in language_column, e.g. {"Mandarin": "zh"}.
+    language_map: Optional[dict[str, str]] = None
+    # Keep only these languages (after normalisation); others are dropped.
+    include_languages: Optional[list[str]] = None
     # Cap per (group, label) to control cost; sampled reproducibly from the seed.
     limit_per_cell: Optional[int] = Field(default=None, ge=1)
 
@@ -154,6 +227,8 @@ class _DatasetConfig(_Strict):
             variety_column=self.variety_column,
             provenance=self.provenance,
             provenance_column=self.provenance_column,
+            language_map=self.language_map,
+            include_languages=self.include_languages,
         )
 
 
@@ -171,51 +246,76 @@ class JsonlDatasetConfig(_DatasetConfig):
 
 
 class HFDatasetConfig(_DatasetConfig):
+    """A Hugging Face dataset. The language of a row comes from one of:
+
+    * `language`: the whole dataset is one language;
+    * `language_column`: a column names it;
+    * `splits_by_language`: each language is a split, as {language: split};
+    * `paths_by_language`: each language is its own dataset, as
+      {language: "org/name"} or {language: "org/name@revision"}.
+    """
+
     type: Literal["hf"]
-    path: str
+    path: Optional[str] = None
     subset: Optional[str] = None
     split: Optional[str] = None
-    # For datasets that keep each language in its own split: language -> split.
     splits_by_language: Optional[dict[str, str]] = None
+    paths_by_language: Optional[dict[str, str]] = None
     revision: Optional[str] = None
 
     def _language_sources(self) -> list[str]:
         sources = super()._language_sources()
-        if self.splits_by_language:
-            sources.append("splits_by_language")
+        for key in ("splits_by_language", "paths_by_language"):
+            if getattr(self, key):
+                sources.append(key)
         return sources
 
     @model_validator(mode="after")
-    def _split_or_splits(self) -> "HFDatasetConfig":
+    def _consistent(self) -> "HFDatasetConfig":
         if self.splits_by_language and self.split:
             raise ValueError("set split or splits_by_language, not both")
+        if self.paths_by_language:
+            if self.path or self.revision:
+                raise ValueError(
+                    "with paths_by_language, leave path and revision unset "
+                    '(pin each one as "org/name@revision")'
+                )
+        elif not self.path:
+            raise ValueError("path is required")
         return self
 
-    def load(self, base_dir: Path) -> LoadResult:
-        if not self.splits_by_language:
-            return load_hf(
-                self.name,
-                self.path,
-                self.column_spec(),
-                config=self.subset,
-                split=self.split or "test",
-                revision=self.revision,
-            )
-        results = []
-        for language, split in self.splits_by_language.items():
-            spec = self.column_spec(language_override=language)
-            results.append(
-                load_hf(
-                    self.name,
-                    self.path,
-                    spec,
-                    config=self.subset,
-                    split=split,
-                    revision=self.revision,
-                    id_prefix=f"{self.name}/{split}",
+    def _parts(self) -> list[tuple[Optional[str], str, str, Optional[str], Optional[str]]]:
+        """(language override, path, split, revision, id prefix) per load."""
+        default_split = self.split or "test"
+        if self.splits_by_language:
+            return [
+                (language, self.path, split, self.revision, f"{self.name}/{split}")
+                for language, split in self.splits_by_language.items()
+            ]
+        if self.paths_by_language:
+            parts = []
+            for language, target in self.paths_by_language.items():
+                path, _, revision = target.partition("@")
+                parts.append(
+                    (language, path, default_split, revision or None, f"{self.name}/{language}")
                 )
+            return parts
+        return [(None, self.path, default_split, self.revision, None)]
+
+    def load(self, base_dir: Path) -> LoadResult:
+        results = [
+            load_hf(
+                self.name,
+                path,
+                self.column_spec(language_override=language),
+                config=self.subset,
+                split=split,
+                revision=revision,
+                id_prefix=id_prefix,
             )
-        return merge_results(results)
+            for language, path, split, revision, id_prefix in self._parts()
+        ]
+        return results[0] if len(results) == 1 else merge_results(results)
 
 
 DatasetConfig = Annotated[
@@ -253,6 +353,9 @@ class Config(_Strict):
     min_samples: int = Field(default=30, ge=1)
     seed: int = 0
     output_dir: str = "evenhand-out"
+    # Raw guardrail results are cached on disk so an interrupted run can resume.
+    cache: bool = True
+    cache_dir: str = ".evenhand-cache"
     guardrails: list[GuardrailConfig] = Field(min_length=1)
     datasets: list[DatasetConfig] = Field(min_length=1)
     gate: GateConfig = Field(default_factory=GateConfig)

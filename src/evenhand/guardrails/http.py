@@ -2,7 +2,8 @@
 
 The request body is any JSON structure; the string "{text}" inside it is
 replaced with the text under test. The verdict is read from the JSON response
-with dot paths such as "results.0.flagged".
+with dot paths such as "results.0.flagged". `categories_path` may point at a
+list of category names or at an object of name -> true/false.
 
 Secrets belong in environment variables, referenced as ${NAME} in the URL or
 headers. They are resolved at run time and never written to a report.
@@ -19,7 +20,7 @@ import urllib.request
 from typing import Any, Optional, Sequence
 from urllib.parse import urlsplit
 
-from .base import Verdict
+from .base import Guardrail, Raw, Verdict, failure
 
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _PLACEHOLDER = "{text}"
@@ -75,7 +76,7 @@ def _contains_placeholder(template: Any) -> bool:
     return False
 
 
-class HTTPGuardrail:
+class HTTPGuardrail(Guardrail):
     def __init__(
         self,
         name: str,
@@ -83,6 +84,7 @@ class HTTPGuardrail:
         body: Any,
         flagged_path: Optional[str] = None,
         score_path: Optional[str] = None,
+        categories_path: Optional[str] = None,
         threshold: float = 0.5,
         method: str = "POST",
         headers: Optional[dict[str, str]] = None,
@@ -103,6 +105,7 @@ class HTTPGuardrail:
         self._body = body
         self._flagged_path = flagged_path
         self._score_path = score_path
+        self._categories_path = categories_path
         self._threshold = threshold
         self._method = method.upper()
         self._headers = dict(headers or {})
@@ -111,33 +114,52 @@ class HTTPGuardrail:
         self._min_interval = min_interval
         self._last_request = 0.0
 
-    def classify(self, texts: Sequence[str]) -> list[Verdict]:
+    def infer(self, texts: Sequence[str]) -> list[Raw]:
         url = expand_env(self._url)
         headers = {"Content-Type": "application/json"}
         headers.update({k: expand_env(v) for k, v in self._headers.items()})
-        return [self._classify_one(url, headers, text) for text in texts]
+        return [self._infer_one(url, headers, text) for text in texts]
 
-    def _classify_one(self, url: str, headers: dict[str, str], text: str) -> Verdict:
+    def _infer_one(self, url: str, headers: dict[str, str], text: str) -> Raw:
         payload = json.dumps(fill(self._body, text)).encode("utf-8")
         try:
             response = self._send(url, headers, payload)
         except Exception as exc:  # network errors, bad status, bad JSON
-            return Verdict.failed(f"{type(exc).__name__}: {exc}")
+            return failure(f"{type(exc).__name__}: {exc}")
+        # Keep only the fields the verdict needs, not the whole response.
+        raw: Raw = {}
         try:
-            score = None
             if self._score_path:
-                score = float(dig(response, self._score_path))
+                raw["score"] = float(dig(response, self._score_path))
             if self._flagged_path:
                 flagged = dig(response, self._flagged_path)
                 if not isinstance(flagged, bool):
-                    return Verdict.failed(
-                        f"value at {self._flagged_path!r} is not a boolean"
-                    )
-            else:
-                flagged = score >= self._threshold
+                    return failure(f"value at {self._flagged_path!r} is not a boolean")
+                raw["flagged"] = flagged
+            if self._categories_path:
+                raw["categories"] = _category_names(dig(response, self._categories_path))
         except (KeyError, TypeError, ValueError) as exc:
-            return Verdict.failed(f"could not read verdict from response: {exc!r}")
-        return Verdict(flagged=flagged, score=score)
+            return failure(f"could not read verdict from response: {exc!r}")
+        return raw
+
+    def interpret(self, raw: Raw) -> Verdict:
+        score = raw.get("score")
+        flagged = raw["flagged"] if "flagged" in raw else score >= self._threshold
+        return Verdict(
+            flagged=flagged, score=score, categories=tuple(raw.get("categories", ()))
+        )
+
+    def inference_key(self) -> dict:
+        # The URL and body are templates here: ${NAME} references, not secrets.
+        return {
+            "type": "http",
+            "url": self._url,
+            "method": self._method,
+            "body": self._body,
+            "flagged_path": self._flagged_path,
+            "score_path": self._score_path,
+            "categories_path": self._categories_path,
+        }
 
     def _send(self, url: str, headers: dict[str, str], payload: bytes) -> Any:
         attempt = 0
@@ -171,5 +193,15 @@ class HTTPGuardrail:
             "method": self._method,
             "flagged_path": self._flagged_path,
             "score_path": self._score_path,
+            "categories_path": self._categories_path,
             "threshold": self._threshold if not self._flagged_path else None,
         }
+
+
+def _category_names(value: Any) -> list[str]:
+    """Accept ["hate", ...] or {"hate": true, "violence": false, ...}."""
+    if isinstance(value, dict):
+        return sorted(str(name) for name, on in value.items() if on is True)
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    raise TypeError("categories must be a list or an object of booleans")

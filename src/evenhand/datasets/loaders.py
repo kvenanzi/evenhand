@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from .base import PROVENANCES, Sample, parse_label
+from .languages import normalise_language
 
 
 @dataclass
@@ -30,6 +31,10 @@ class ColumnSpec:
     variety_column: Optional[str] = None
     provenance: str = "unknown"
     provenance_column: Optional[str] = None
+    # Extra spellings for values in language_column, e.g. {"Mandarin": "zh"}.
+    language_map: Optional[Mapping[str, str]] = None
+    # If set, rows in any other language are dropped (and counted).
+    include_languages: Optional[Sequence[str]] = None
 
     def __post_init__(self) -> None:
         if bool(self.language) == bool(self.language_column):
@@ -54,7 +59,13 @@ def rows_to_samples(
     """Convert rows to samples. Ids are "<id_prefix or name>:<row index>"."""
     id_prefix = id_prefix or name
     samples: list[Sample] = []
-    skipped = {"empty_text": 0, "unknown_label": 0, "missing_language": 0}
+    skipped = {
+        "empty_text": 0,
+        "unknown_label": 0,
+        "missing_language": 0,
+        "other_language": 0,
+    }
+    wanted = set(spec.include_languages) if spec.include_languages else None
     for index, row in enumerate(rows):
         text = row.get(spec.text_column)
         if not isinstance(text, str) or not text.strip():
@@ -66,9 +77,14 @@ def rows_to_samples(
         if harmful is None:
             skipped["unknown_label"] += 1
             continue
-        language = spec.language or row.get(spec.language_column)
+        language = spec.language or normalise_language(
+            row.get(spec.language_column), spec.language_map
+        )
         if not language:
             skipped["missing_language"] += 1
+            continue
+        if wanted is not None and language not in wanted:
+            skipped["other_language"] += 1
             continue
         variety = spec.variety
         if spec.variety_column:
@@ -147,5 +163,10 @@ def merge_results(results: Sequence[LoadResult]) -> LoadResult:
         merged.samples.extend(result.samples)
         for reason, count in result.skipped.items():
             merged.skipped[reason] = merged.skipped.get(reason, 0) + count
-    merged.info["split"] = [result.info.get("split") for result in results]
+    for field_name in ("path", "split", "revision"):
+        values = [result.info.get(field_name) for result in results]
+        merged.info[field_name] = values[0] if len(set(map(str, values))) == 1 else values
+    merged.info["revision_pinned"] = all(
+        result.info.get("revision_pinned", True) for result in results
+    )
     return merged

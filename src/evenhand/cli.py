@@ -34,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="report gate results but always exit 0 when the run completes",
     )
+    run_parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="ignore and do not write the on-disk cache of guardrail results",
+    )
     run_parser.add_argument("--quiet", action="store_true", help="no progress output")
     return parser
 
@@ -47,7 +52,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         config, base_dir, sha256 = load_config(args.config)
-        output = run(config, base_dir, config_sha256=sha256, progress=progress)
+        output = run(
+            config,
+            base_dir,
+            config_sha256=sha256,
+            progress=progress,
+            use_cache=False if args.no_cache else None,
+        )
         out_dir = Path(args.out) if args.out else base_dir / config.output_dir
         paths = write_outputs(output.report, output.verdicts, out_dir)
     except (ConfigError, RuntimeError, ValueError, OSError) as exc:

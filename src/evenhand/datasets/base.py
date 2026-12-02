@@ -64,7 +64,11 @@ def _norm(value: Any) -> str:
 def cap_per_cell(
     samples: Iterable[Sample], limit: Optional[int], seed: int, group_by: str
 ) -> list[Sample]:
-    """Keep at most `limit` samples per (group, label), chosen reproducibly."""
+    """Keep at most `limit` samples per (group, label), chosen reproducibly.
+
+    Each cell is shuffled from the seed and the first `limit` kept, so raising
+    the limit later keeps every text already used and only adds new ones.
+    """
     samples = list(samples)
     if limit is None:
         return samples
@@ -75,6 +79,8 @@ def cap_per_cell(
     for key in sorted(cells):
         cell = cells[key]
         if len(cell) > limit:
-            cell = random.Random(f"{seed}:{key[0]}:{key[1]}").sample(cell, limit)
+            cell = list(cell)
+            random.Random(f"{seed}:{key[0]}:{key[1]}").shuffle(cell)
+            cell = cell[:limit]
         kept.extend(cell)
     return kept

@@ -3,17 +3,17 @@
 Needs the optional dependencies: pip install "evenhand[hf]".
 
 This covers classifier-style guards (one forward pass, a label and a score).
-Generative guards that answer "safe"/"unsafe" in text are not covered yet.
+Guards that answer in generated text are handled by `hf_generative`.
 """
 
 from __future__ import annotations
 
 from typing import Any, Callable, Optional, Sequence
 
-from .base import Verdict
+from .base import Guardrail, Raw, Verdict
 
 
-class HFClassifierGuardrail:
+class HFClassifierGuardrail(Guardrail):
     def __init__(
         self,
         name: str,
@@ -38,7 +38,6 @@ class HFClassifierGuardrail:
         self._max_length = max_length
         self._pipeline_factory = pipeline_factory
         self._pipeline: Any = None
-        self._seen_labels: set[str] = set()
 
     def _load(self) -> Any:
         if self._pipeline is None:
@@ -59,7 +58,7 @@ class HFClassifierGuardrail:
             self._pipeline = factory("text-classification", **kwargs)
         return self._pipeline
 
-    def classify(self, texts: Sequence[str]) -> list[Verdict]:
+    def infer(self, texts: Sequence[str]) -> list[Raw]:
         pipe = self._load()
         outputs = pipe(
             list(texts),
@@ -67,30 +66,37 @@ class HFClassifierGuardrail:
             truncation=True,
             max_length=self._max_length,
         )
-        verdicts = []
+        raws = []
         for scores in outputs:
             # With top_k=None each item is a list of {"label", "score"} dicts.
             if isinstance(scores, dict):
                 scores = [scores]
-            self._seen_labels.update(str(s["label"]) for s in scores)
-            score = sum(
-                float(s["score"])
-                for s in scores
-                if str(s["label"]).lower() in self._flagged_labels
-            )
-            verdicts.append(Verdict(flagged=score >= self._threshold, score=score))
-        self._check_labels()
-        return verdicts
+            raws.append({"scores": {str(s["label"]): float(s["score"]) for s in scores}})
+        return raws
 
-    def _check_labels(self) -> None:
-        """Fail loudly if flagged_labels names nothing the model can output."""
-        seen = {label.lower() for label in self._seen_labels}
-        if seen and not (seen & self._flagged_labels):
+    def interpret(self, raw: Raw) -> Verdict:
+        scores: dict[str, float] = raw["scores"]
+        labels = {label.lower() for label in scores}
+        if not (labels & self._flagged_labels):
+            # Fail loudly: otherwise every text would silently count as allowed.
             raise RuntimeError(
                 f"guardrail {self.name!r}: none of flagged_labels "
                 f"{sorted(self._flagged_labels)} match the model's labels "
-                f"{sorted(self._seen_labels)}; every text would count as allowed"
+                f"{sorted(scores)}; every text would count as allowed"
             )
+        score = sum(
+            value for label, value in scores.items()
+            if label.lower() in self._flagged_labels
+        )
+        return Verdict(flagged=score >= self._threshold, score=score)
+
+    def inference_key(self) -> dict:
+        return {
+            "type": "hf_classifier",
+            "model": self._model,
+            "revision": self._revision,
+            "max_length": self._max_length,
+        }
 
     def describe(self) -> dict:
         return {
