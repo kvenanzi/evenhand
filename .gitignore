@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Run outputs. Per-sample verdict files can be large; reports are regenerated.
+out/
+evenhand-out/

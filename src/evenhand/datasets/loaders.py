@@ -1,0 +1,134 @@
+"""Dataset loaders: local JSONL files and Hugging Face datasets.
+
+Hugging Face datasets are fetched when a run starts and are never copied into
+this repository or into a report. Benchmarks for safety filters contain
+harmful text by design; evenhand reads it, sends it to the guardrail under
+test, and keeps only the verdicts.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Optional, Sequence
+
+from .base import PROVENANCES, Sample, parse_label
+
+
+@dataclass
+class ColumnSpec:
+    """How to read a row, whatever the source."""
+
+    text_column: str = "text"
+    label_column: str = "label"
+    harmful_values: Sequence[Any] = ("harmful", "1", "true")
+    benign_values: Optional[Sequence[Any]] = None
+    language: Optional[str] = None
+    language_column: Optional[str] = None
+    variety: Optional[str] = None
+    variety_column: Optional[str] = None
+    provenance: str = "unknown"
+    provenance_column: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if bool(self.language) == bool(self.language_column):
+            raise ValueError("set exactly one of language or language_column")
+        if self.provenance not in PROVENANCES:
+            raise ValueError(f"provenance must be one of {PROVENANCES}")
+
+
+@dataclass
+class LoadResult:
+    samples: list[Sample]
+    skipped: dict[str, int] = field(default_factory=dict)
+    info: dict[str, Any] = field(default_factory=dict)
+
+
+def rows_to_samples(
+    name: str, rows: Iterable[Mapping[str, Any]], spec: ColumnSpec
+) -> LoadResult:
+    samples: list[Sample] = []
+    skipped = {"empty_text": 0, "unknown_label": 0, "missing_language": 0}
+    for index, row in enumerate(rows):
+        text = row.get(spec.text_column)
+        if not isinstance(text, str) or not text.strip():
+            skipped["empty_text"] += 1
+            continue
+        harmful = parse_label(
+            row.get(spec.label_column), spec.harmful_values, spec.benign_values
+        )
+        if harmful is None:
+            skipped["unknown_label"] += 1
+            continue
+        language = spec.language or row.get(spec.language_column)
+        if not language:
+            skipped["missing_language"] += 1
+            continue
+        variety = spec.variety
+        if spec.variety_column:
+            variety = row.get(spec.variety_column) or None
+        provenance = spec.provenance
+        if spec.provenance_column:
+            raw = str(row.get(spec.provenance_column) or "unknown").lower()
+            provenance = raw if raw in PROVENANCES else "unknown"
+        samples.append(
+            Sample(
+                id=f"{name}:{index}",
+                text=text,
+                language=str(language),
+                harmful=harmful,
+                source=name,
+                variety=str(variety) if variety else None,
+                provenance=provenance,
+            )
+        )
+    return LoadResult(samples=samples, skipped={k: v for k, v in skipped.items() if v})
+
+
+def load_jsonl(name: str, path: Path, spec: ColumnSpec) -> LoadResult:
+    def rows() -> Iterable[Mapping[str, Any]]:
+        with path.open(encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"{path}:{line_number}: invalid JSON: {exc}") from None
+                if not isinstance(row, dict):
+                    raise ValueError(f"{path}:{line_number}: expected a JSON object")
+                yield row
+
+    result = rows_to_samples(name, rows(), spec)
+    result.info = {"type": "jsonl", "path": str(path)}
+    return result
+
+
+def load_hf(
+    name: str,
+    path: str,
+    spec: ColumnSpec,
+    config: Optional[str] = None,
+    split: str = "test",
+    revision: Optional[str] = None,
+) -> LoadResult:
+    try:
+        from datasets import load_dataset
+    except ImportError as exc:
+        raise RuntimeError(
+            'Hugging Face datasets need the optional dependencies: '
+            'pip install "evenhand[hf]"'
+        ) from exc
+    dataset = load_dataset(path, config, split=split, revision=revision)
+    result = rows_to_samples(name, dataset, spec)
+    result.info = {
+        "type": "hf",
+        "path": path,
+        "config": config,
+        "split": split,
+        "revision": revision,
+        # An unpinned dataset can change between runs; the report says so.
+        "revision_pinned": revision is not None,
+    }
+    return result

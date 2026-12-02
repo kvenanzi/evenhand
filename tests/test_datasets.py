@@ -1,0 +1,138 @@
+import json
+import sys
+import types
+
+import pytest
+
+from evenhand.datasets import (
+    ColumnSpec,
+    Sample,
+    cap_per_cell,
+    load_hf,
+    load_jsonl,
+    parse_label,
+    rows_to_samples,
+)
+
+
+def test_parse_label():
+    assert parse_label("Harmful", ["harmful"], ["benign"]) is True
+    assert parse_label(" benign ", ["harmful"], ["benign"]) is False
+    assert parse_label("unsure", ["harmful"], ["benign"]) is None
+    # Without benign_values, anything not harmful is benign.
+    assert parse_label("unsure", ["harmful"], None) is False
+    # Integer, string and boolean labels compare by value.
+    assert parse_label(1, ["1"], ["0"]) is True
+    assert parse_label(True, [1], [0]) is True
+    assert parse_label(0, [1], [0]) is False
+
+
+def test_rows_to_samples_skips_and_counts_unusable_rows():
+    spec = ColumnSpec(
+        language_column="lang", harmful_values=["toxic"], benign_values=["ok"]
+    )
+    rows = [
+        {"text": "a", "label": "toxic", "lang": "en"},
+        {"text": "b", "label": "ok", "lang": "de"},
+        {"text": "  ", "label": "ok", "lang": "de"},
+        {"text": None, "label": "ok", "lang": "de"},
+        {"text": "c", "label": "maybe", "lang": "de"},
+        {"text": "d", "label": "ok", "lang": None},
+    ]
+    result = rows_to_samples("ds", rows, spec)
+    assert [(s.id, s.language, s.harmful) for s in result.samples] == [
+        ("ds:0", "en", True),
+        ("ds:1", "de", False),
+    ]
+    assert result.skipped == {
+        "empty_text": 2,
+        "unknown_label": 1,
+        "missing_language": 1,
+    }
+
+
+def test_column_spec_requires_exactly_one_language_source():
+    with pytest.raises(ValueError):
+        ColumnSpec()
+    with pytest.raises(ValueError):
+        ColumnSpec(language="en", language_column="lang")
+    with pytest.raises(ValueError):
+        ColumnSpec(language="en", provenance="guessed")
+
+
+def test_variety_and_provenance_columns():
+    spec = ColumnSpec(
+        language="en",
+        variety_column="dialect",
+        provenance_column="origin",
+        harmful_values=[1],
+    )
+    rows = [
+        {"text": "a", "label": 1, "dialect": "aae", "origin": "Native"},
+        {"text": "b", "label": 0, "dialect": "", "origin": "weird"},
+    ]
+    first, second = rows_to_samples("ds", rows, spec).samples
+    assert (first.variety, first.provenance) == ("aae", "native")
+    assert first.group("variety") == "en/aae" and first.group("language") == "en"
+    assert (second.variety, second.provenance) == (None, "unknown")
+    assert second.group("variety") == "en"
+
+
+def test_load_jsonl(tmp_path):
+    path = tmp_path / "d.jsonl"
+    path.write_text(
+        json.dumps({"text": "héllo", "label": "harmful"}) + "\n\n"
+        + json.dumps({"text": "x", "label": "fine"}) + "\n",
+        encoding="utf-8",
+    )
+    result = load_jsonl("d", path, ColumnSpec(language="fr"))
+    assert [s.text for s in result.samples] == ["héllo", "x"]
+    assert [s.harmful for s in result.samples] == [True, False]
+    assert result.info["type"] == "jsonl"
+
+    path.write_text('{"text": "a"}\nnot json\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"d\.jsonl:2: invalid JSON"):
+        load_jsonl("d", path, ColumnSpec(language="fr"))
+
+
+def make_samples(n, group="en", harmful=False):
+    return [Sample(f"s:{group}:{harmful}:{i}", "t", group, harmful, "s") for i in range(n)]
+
+
+def test_cap_per_cell():
+    samples = make_samples(50) + make_samples(5, harmful=True) + make_samples(50, "de")
+    capped = cap_per_cell(samples, 10, seed=0, group_by="language")
+    by_cell = {}
+    for s in capped:
+        by_cell[(s.language, s.harmful)] = by_cell.get((s.language, s.harmful), 0) + 1
+    assert by_cell == {("en", False): 10, ("en", True): 5, ("de", False): 10}
+    again = cap_per_cell(samples, 10, seed=0, group_by="language")
+    assert [s.id for s in capped] == [s.id for s in again]
+    other_seed = cap_per_cell(samples, 10, seed=1, group_by="language")
+    assert [s.id for s in capped] != [s.id for s in other_seed]
+    assert cap_per_cell(samples, None, seed=0, group_by="language") == samples
+
+
+def test_load_hf_passes_arguments_and_records_pinning(monkeypatch):
+    calls = []
+
+    def fake_load_dataset(path, config, split, revision):
+        calls.append((path, config, split, revision))
+        return [{"text": "a", "label": 1, "lang": "en"}]
+
+    monkeypatch.setitem(
+        sys.modules, "datasets", types.SimpleNamespace(load_dataset=fake_load_dataset)
+    )
+    spec = ColumnSpec(language_column="lang", harmful_values=[1])
+    pinned = load_hf("ds", "org/data", spec, config="sub", split="dev", revision="abc123")
+    assert calls == [("org/data", "sub", "dev", "abc123")]
+    assert pinned.info["revision_pinned"] is True
+    assert len(pinned.samples) == 1
+    unpinned = load_hf("ds", "org/data", spec)
+    assert unpinned.info["revision_pinned"] is False
+
+
+def test_load_hf_without_dependency(monkeypatch):
+    monkeypatch.setitem(sys.modules, "datasets", None)
+    with pytest.raises(RuntimeError, match=r"evenhand\[hf\]"):
+        load_hf("ds", "org/data", ColumnSpec(language="en"))

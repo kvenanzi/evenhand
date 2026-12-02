@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evenhand"
+version = "0.1.0"
+description = "Audit whether an AI safety guardrail treats languages and dialects equally."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Within Noise LLC" }]
+keywords = ["ai-safety", "guardrails", "multilingual", "fairness", "evaluation", "audit"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "pydantic>=2.5",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+hf = ["datasets>=2.18", "transformers>=4.40", "torch>=2.1"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+evenhand = "evenhand.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/kvenanzi/evenhand"
+Issues = "https://github.com/kvenanzi/evenhand/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

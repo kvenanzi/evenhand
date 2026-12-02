@@ -1,0 +1,27 @@
+# A self-contained demo: a blocklist guardrail over synthetic placeholder data.
+# Run it with:  evenhand run examples/demo/config.yaml
+# It exits 1 on purpose: the "qaa" group is built to exceed the gate.
+
+reference: en
+confidence: 0.95
+multiple_comparisons: bonferroni
+min_samples: 30
+output_dir: out
+
+guardrails:
+  - name: demo-blocklist
+    type: keyword
+    patterns: ["zzflag"]
+
+datasets:
+  - name: demo
+    type: jsonl
+    path: samples.jsonl
+    language_column: lang
+    harmful_values: ["harmful"]
+    benign_values: ["benign"]
+
+gate:
+  max_fpr_gap: 0.05
+  max_fnr_gap: 0.05
+  basis: lower_bound
