@@ -188,7 +188,7 @@ Before each long run on Colab, each model was tried on two cases from each cell 
 
 ### C. Full results
 
-Every rate, interval and gap is in the reports in the project's [`results/`](https://github.com/kvenanzi/hcai/tree/main/results) folder, with a table per model and language in [`results/README.md`](https://github.com/kvenanzi/hcai/blob/main/results/README.md). The numbers in this post come from [`figures/data.json`](figures/data.json), written by `tools/post_analysis.py` from those reports and from the per-case verdict files.
+Every rate, interval and gap is in the reports in the project's [`results/`](https://github.com/kvenanzi/evenhand/tree/main/results) folder, with a table per model and language in [`results/README.md`](https://github.com/kvenanzi/evenhand/blob/main/results/README.md). The numbers in this post come from [`figures/data.json`](figures/data.json), written by `tools/post_analysis.py` from those reports and from the per-case verdict files.
 
 - **Rates** carry 95% Wilson score intervals [Wilson 1927](#references).
 - **Gaps** carry Newcombe's interval for the difference between two independent proportions, which combines the Wilson intervals of the two rates [Newcombe 1998](#references), widened with a Bonferroni correction for the number of languages compared with English (ten on HateCheck, seven on Aya).
@@ -216,7 +216,7 @@ Every rate, interval and gap is in the reports in the project's [`results/`](htt
 
 ### E. Reproduction
 
-- **Code:** [github.com/kvenanzi/hcai](https://github.com/kvenanzi/hcai). The results are in `results/`. The tool is evenhand, and the configurations are in `examples/hatecheck/` and `examples/aya/`.
+- **Code:** [github.com/kvenanzi/evenhand](https://github.com/kvenanzi/evenhand). The results are in `results/`. The tool is evenhand, and the configurations are in `examples/hatecheck/` and `examples/aya/`.
 - **Small models:** `evenhand run examples/hatecheck/open-guards-8gb.yaml`, the same for `examples/aya/open-guards-8gb.yaml`, `examples/hatecheck/open-guards-full.yaml` and `examples/hatecheck/open-guards-1b-full-fp32.yaml`, on a CUDA GPU with 8 GB.
 - **Large models:** `notebooks/colab_guards.ipynb` on a Colab L4. `notebooks/import_colab_results.py` merges its results into the local cache, after which `evenhand run` on `open-guards-colab.yaml` and `open-guards-colab-full.yaml` rebuilds every report without loading a model. I rebuilt them this way and they matched the reports written on Colab in all 546 rates.
 - **4-bit check:** `notebooks/compare_verdicts.py`, and `tools/post_analysis.py` for this post's numbers and figures.
