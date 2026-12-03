@@ -447,3 +447,12 @@ Metadata: Crossref. Support: secondary descriptions (Newcombe 1998 paired-data p
 - Qwen3Guard strict and loose modes: now cited to Zhao et al 2025.
 - McNemar: "exact (binomial) form".
 - Newcombe: described as the method combining Wilson intervals, for independent proportions (the gaps compare different cases, so the paired-data method does not apply).
+
+## Compute-unit rate (web sources in Details E)
+
+Checked 3 December 2026 against the fetched pages.
+
+- Fastero, "Google Colab GPU" (byline 2026-11-11, updated 2026-12-02): table column "Compute units an hour (measured by users)", L4 row "about 1.5 to 1.7"; FAQ: "Users measured about 1.1 for a T4, 1.5 for an L4"; "Google publishes neither free GPU hours nor units per hour". Supports: no official rate; 1.5 measured.
+- DEV Community, "Colab GPU Limits Explained" (posted 10 November 2026): "in our test (between 28 Oct and 7 Nov 2026), a paid L4 GPU used about 1.9 compute units per hour." Supports: 1.9 measured.
+- Also read, not cited: McCormick, "Colab GPUs Features & Pricing" (updated March 2026): L4 1.71 units an hour, checked 2026-03-10.
+- Arithmetic: 9.3 h x 1.5 = 14.0; 9.3 h x 1.9 = 17.7.
