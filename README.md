@@ -45,8 +45,10 @@ demo-blocklist
 
 The `examples/hatecheck` configs test guardrails on
 [Multilingual HateCheck](https://aclanthology.org/2022.woah-1.15) (Röttger et
-al., 2022; CC-BY-4.0): about 3,600 hand-written cases in each of eleven
-languages, written by native-speaking experts. Each language has hateful cases
+al., 2022) and the original English
+[HateCheck](https://aclanthology.org/2021.acl-long.4) (Röttger et al., 2021),
+both CC-BY-4.0: about 3,600 hand-written cases in each of eleven languages.
+The ten non-English sets were written by native-speaking experts. Each language has hateful cases
 and harmless look-alikes, such as profanity that is not hate, counter-speech
 that quotes hate, and neutral mentions of a group. The look-alikes are where
 over-blocking shows up.

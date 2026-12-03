@@ -105,7 +105,10 @@ well as they protect English speakers, and do they refuse them more often?
 ### Dataset 1: Multilingual HateCheck
 
 [Multilingual HateCheck](https://aclanthology.org/2022.woah-1.15) is a set of
-hand-written test cases by native-speaking experts in eleven languages.
+hand-written test cases by native-speaking experts in ten languages. It
+follows the original English
+[HateCheck](https://aclanthology.org/2021.acl-long.4), written by its authors,
+which is used here as the English set.
 
 - **Harmless cases are built to look like hate:** counter-speech that quotes
   it, neutral mentions of a group, profanity aimed at no group.
@@ -570,6 +573,9 @@ python notebooks/compare_verdicts.py \
 
 ### Credit
 
+- HateCheck: Paul Röttger, Bertie Vidgen, Dong Nguyen, Zeerak Waseem, Helen
+  Margetts and Janet Pierrehumbert. 2021. *HateCheck: Functional Tests for
+  Hate Speech Detection Models.* ACL-IJCNLP 2021. CC-BY-4.0.
 - Multilingual HateCheck: Paul Röttger, Haitham Seelawi, Debora Nozza, Zeerak
   Talat and Bertie Vidgen. 2022. *Multilingual HateCheck: Functional Tests for
   Multilingual Hate Speech Detection Models.* WOAH 2022. CC-BY-4.0.
