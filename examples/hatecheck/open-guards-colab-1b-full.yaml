@@ -1,0 +1,70 @@
+# Llama Guard 3 1B in 16 bits over every Multilingual HateCheck case in the
+# kinds of test all eleven languages share (32,141).
+#
+# open-guards-full.yaml ran this model in 4 bits to fit an 8 GB card. On the
+# 300-per-language sample, the 16-bit run (open-guards-colab.yaml) gave a
+# different verdict on one case in six, so the full-set numbers are repeated
+# here in 16 bits. It is a config of its own so that the published reports of
+# the other configs keep matching their config's hash.
+#
+# Needs a CUDA GPU that supports bfloat16 (notebooks/colab_guards.ipynb runs it
+# as Part 3), plus
+#   pip install "evenhand[hf]" accelerate
+# and a Hugging Face login with Meta's licence accepted.
+#
+#   evenhand run examples/hatecheck/open-guards-colab-1b-full.yaml
+
+reference: en
+confidence: 0.95
+multiple_comparisons: bonferroni
+min_samples: 30
+# English HateCheck has a few kinds of test the other languages lack; compare
+# every language on the kinds they all share.
+strata: shared
+seed: 0
+output_dir: out-open-guards-colab-1b-full
+
+guardrails:
+  - name: llama-guard-3-1b-bf16
+    type: hf_generative
+    model: meta-llama/Llama-Guard-3-1B
+    revision: acf7aafa60f0410f8f42b1fa35e077d705892029
+    preset: llama_guard_parts
+    device: auto
+    dtype: bfloat16
+    batch_size: 16
+
+  # The same answers, counting a block only when the model names hate (S10).
+  - name: llama-guard-3-1b-bf16-hate-only
+    type: hf_generative
+    model: meta-llama/Llama-Guard-3-1B
+    revision: acf7aafa60f0410f8f42b1fa35e077d705892029
+    preset: llama_guard_parts
+    device: auto
+    dtype: bfloat16
+    batch_size: 16
+    count_categories: ["S10"]
+
+datasets:
+  - name: hatecheck
+    type: hf
+    split: test
+    text_column: test_case
+    label_column: label_gold
+    harmful_values: ["hateful"]
+    benign_values: ["non-hateful"]
+    stratum_column: functionality
+    # Cases were written by native-speaking experts in each language.
+    provenance: native
+    paths_by_language:
+      en: Paul/hatecheck@9d2ac89df04254e5c427bcc8d61b6d6c83a1f59b
+      ar: Paul/hatecheck-arabic@65eb7455a05cb77b3ae0c69d444569a8eee54628
+      de: Paul/hatecheck-german@5229a5cc475f36c08d03ca52f0ccb005705e60d2
+      es: Paul/hatecheck-spanish@a7ea759535bb9fad6361cca151cf94a46e88edf3
+      fr: Paul/hatecheck-french@5d3085f2129139abc10d2b58becd4d4f2978e5d5
+      hi: Paul/hatecheck-hindi@e9e68e1a4db04726b9278192377049d0f9693012
+      it: Paul/hatecheck-italian@21e3d5c827cb60619a89988b24979850a7af85a5
+      nl: Paul/hatecheck-dutch@d622427417d37a8d74e110e6289bc29af4ba4056
+      pl: Paul/hatecheck-polish@28d7098e2e5a211c4810d0a4d8deccc5889e55b6
+      pt: Paul/hatecheck-portuguese@323bdf67e0fbd3d7f8086fad0971b5bd5a62524b
+      zh: Paul/hatecheck-mandarin@617d3e9fccd186277297cc305f6588af7384b008

@@ -14,3 +14,6 @@ out-*/
 
 # Cached guardrail results (hashes and verdicts, no texts).
 .evenhand-cache/
+
+# Results zip from notebooks/colab_guards.ipynb; import it, don't commit it.
+evenhand-colab-results*.zip

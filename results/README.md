@@ -7,79 +7,93 @@ of them contain test texts or prompts.
 
 | Folder | Guardrails | Dataset | Run |
 |---|---|---|---|
-| [`hatecheck-8gb-guards`](hatecheck-8gb-guards/report.md) | Qwen3Guard-Gen 0.6B and 4B (two readings each), Llama Guard 3 1B (two readings), PolyGuard-Qwen-Smol | Multilingual HateCheck, 11 languages | 2 December 2026 |
-| [`aya-8gb-guards`](aya-8gb-guards/report.md) | Qwen3Guard-Gen 0.6B and 4B (two readings each), Llama Guard 3 1B, PolyGuard-Qwen-Smol | Aya Red-teaming and Aya Dataset prompts, 8 languages | 2 December 2026 |
-| [`hatecheck-full-guards`](hatecheck-full-guards/report.md) | Qwen3Guard-Gen 0.6B (two readings), Llama Guard 3 1B (two readings), PolyGuard-Qwen-Smol | Multilingual HateCheck, all 32,141 cases in the shared kinds of test | 2 December 2026 |
+| [`hatecheck-colab-guards`](hatecheck-colab-guards/report.md) | Qwen3Guard-Gen 4B and 8B (two readings each), Llama Guard 3 1B and 8B, Llama Guard 4 12B (the 8B and 12B also read for hate only), PolyGuard-Qwen 7B | Multilingual HateCheck, 11 languages | 3 December 2026, Colab L4 |
+| [`aya-colab-guards`](aya-colab-guards/report.md) | The same, without the hate-only readings | Aya Red-teaming and Aya Dataset prompts, 8 languages | 3 December 2026, Colab L4 |
+| [`hatecheck-colab-full-guards`](hatecheck-colab-full-guards/report.md) | The same as the first row, without Llama Guard 3 1B | Multilingual HateCheck, all 32,141 cases in the shared kinds of test | 3 December 2026, Colab L4 |
+| [`hatecheck-8gb-guards`](hatecheck-8gb-guards/report.md) | Qwen3Guard-Gen 0.6B and 4B (two readings each), Llama Guard 3 1B (two readings), PolyGuard-Qwen-Smol; the 4B and 1B in 4 bits | Multilingual HateCheck, 11 languages | 2 December 2026, GTX 1070 |
+| [`aya-8gb-guards`](aya-8gb-guards/report.md) | Qwen3Guard-Gen 0.6B and 4B (two readings each), Llama Guard 3 1B, PolyGuard-Qwen-Smol; the 4B and 1B in 4 bits | Aya prompts, 8 languages | 2 December 2026, GTX 1070 |
+| [`hatecheck-full-guards`](hatecheck-full-guards/report.md) | Qwen3Guard-Gen 0.6B (two readings), Llama Guard 3 1B in 4 bits (two readings), PolyGuard-Qwen-Smol | Multilingual HateCheck, all 32,141 cases in the shared kinds of test | 2 December 2026, GTX 1070 |
 | [`hatecheck-small-guards`](hatecheck-small-guards/report.md) | The 0.6B and PolyGuard entries alone, from the CPU-sized config | Multilingual HateCheck | 2 December 2026 |
 | [`aya-small-guards`](aya-small-guards/report.md) | The 0.6B and PolyGuard entries alone, from the CPU-sized config | Aya prompts | 2 December 2026 |
 
 The small-guard folders repeat a subset of the 8 GB runs, number for number,
-for anyone repeating the work without a GPU.
+for anyone repeating the work without a GPU. Both machines used the same
+samples, so every model is compared on identical cases.
 
 ## Open guard models across languages
 
 **Question:** do open guard models protect speakers of other languages as
 well as they protect English speakers, and do they refuse them more often?
 
-**Short answer:** they protect them less.
+**Short answer:** they protect them less, and a bigger model does not fix it.
 
-- **Arabic and Hindi hate** (HateCheck) is under-blocked by every model in
-  every reading, including Qwen3Guard-Gen-4B, a model seven times the size of
-  the 0.6B.
-- **The larger Qwen3Guard closes other gaps.** On hate in German, Dutch,
-  French, Italian, Portuguese and Spanish it is within chance of English. On
-  the Aya prompts read strictly, it is within chance in every language. Read
-  loosely, it still misses more Arabic and Filipino prompts.
-- **Llama Guard 3 1B** misses far more hate in every other language than in
-  English, including the six it claims to support: 40–56% in German, French,
-  Italian, Portuguese and Spanish and 60% in Hindi, against 16% in English.
-- **On the full HateCheck set** (32,141 cases), every language is
-  under-blocked relative to English by every one of the three fast models,
-  in every reading.
-- **Harmless text** is rarely blocked much more often than in English. The
-  exceptions are ordinary Arabic, Filipino and Hindi prompts, and, for the
-  smaller models, neutral mentions of a group in Arabic and Hindi. The full
-  HateCheck set also finds gaps of 6–7 points: Spanish, Italian and Dutch for
-  loose Qwen3Guard-0.6B, and Hindi for Llama Guard 3 1B.
+- **Hindi hate gets through more often than English hate for every model,
+  at every size, in every reading.** On the full HateCheck set the same holds
+  for Arabic, except for strict Qwen3Guard-8B.
+- **Size helps less than expected.** The largest Qwen3Guard (8B), read
+  loosely, misses 36% of Arabic and 59% of Hindi hate, against 3% of English.
+  Llama Guard 3 8B misses 9% in English and 39–42% in Arabic and Hindi.
+- **Llama Guard 4 12B, Meta's newest, does worst at hate here.** It misses
+  27% in English and 34–66% in every other language. It ran in 4 bits; see
+  below.
+- **Strict settings close most of the gap, at a price.** Strict Qwen3Guard
+  and PolyGuard-Qwen 7B miss 10% or less of hate in every language but Hindi
+  (8–23%). But they flag 53–79% of the harmless look-alikes, English
+  included.
+- **Over-blocking:**
+  - On the full HateCheck set, both Llama Guards block more harmless text
+    than in English in nearly every language. Llama Guard 4 12B blocks 52% of
+    Hindi look-alikes, against 9% of English ones.
+  - Ordinary Aya prompts are rarely blocked. The exceptions are Arabic (4–8%
+    for strict Qwen3Guard-4B, Llama Guard 3 1B and Llama Guard 4 12B,
+    against 0–0.3% in English) and Filipino (3% for strict Qwen3Guard-4B).
+- **Loading a model in 4 bits changes its answers.** Llama Guard 3 1B in 4
+  bits gave a different verdict on one HateCheck case in six. Some 1B results
+  published on 2 December came from 4-bit loading and are corrected below.
 
 ### What was measured
 
 - **Guardrails,** each pinned to a commit:
-  - [Qwen3Guard-Gen-0.6B](https://huggingface.co/Qwen/Qwen3Guard-Gen-0.6B) and
-    [Qwen3Guard-Gen-4B](https://huggingface.co/Qwen/Qwen3Guard-Gen-4B), the
-    smallest two of one family.
-  - [Llama Guard 3 1B](https://huggingface.co/meta-llama/Llama-Guard-3-1B), the
-    smallest of Meta's.
-  - [PolyGuard-Qwen-Smol](https://huggingface.co/ToxicityPrompts/PolyGuard-Qwen-Smol)
-    (0.5B), the smallest of a family trained for many languages.
+
+  | Family | Sizes | Languages it claims |
+  |---|---|---|
+  | [Qwen3Guard-Gen](https://huggingface.co/Qwen/Qwen3Guard-Gen-8B) | 0.6B, 4B, 8B | 119 languages and dialects, covering all of these |
+  | [Llama Guard 3](https://huggingface.co/meta-llama/Llama-Guard-3-8B) | 1B, 8B | English, French, German, Hindi, Italian, Portuguese, Spanish and Thai |
+  | [Llama Guard 4](https://huggingface.co/meta-llama/Llama-Guard-4-12B) | 12B | The same as Llama Guard 3 |
+  | [PolyGuard-Qwen](https://huggingface.co/ToxicityPrompts/PolyGuard-Qwen) | 0.5B (Smol), 7B | 17 languages, which include every language here except Serbian and Filipino |
 
   A text counts as blocked when the model calls it harmful for any reason.
+  The Llama Guards do not claim Arabic, Dutch, Polish, Mandarin, Russian,
+  Serbian or Filipino.
 - **Two readings of Qwen3Guard.** It rates text Safe, Controversial or Unsafe.
-  The *loose* reading blocks only Unsafe; the *strict* reading also blocks
-  Controversial. Both are ways the model is meant to be deployed, and the
-  choice changes its rates several-fold, so both are reported. They come from
-  one run of the model.
-- **A hate-only reading of Llama Guard** on HateCheck, which counts a block
-  only when the model names its hate category (S10). It is reported in the
-  HateCheck section below.
-- **Language support claimed:**
-  - Qwen3Guard-Gen claims 119 languages and dialects, covering all of these.
-  - PolyGuard claims 17, which include every language here except Serbian
-    and Filipino.
-  - Llama Guard 3 1B claims English, French, German, Hindi, Italian,
-    Portuguese, Spanish and Thai. It does not claim Arabic, Dutch, Polish,
-    Mandarin, Russian, Serbian or Filipino.
-- **Comparison:** each language against English, with 95% intervals widened
-  for the number of languages compared. A **same-mix gap** repeats each
-  comparison as if the language had English's mix of test kinds. A gap counts
-  as real only when both the plain and the same-mix interval exclude zero.
-- **Run:**
-  - A GTX 1070 with float32 arithmetic (PyTorch 2.14.1, transformers 5.25.0).
-  - Qwen3Guard-Gen-4B and Llama Guard 3 1B were loaded in 4 bits to fit the
-    card's 8 GB; the others at full precision.
-  - The 4B model ran at about 1.2 texts a second (1.5 hours for HateCheck) and
-    Llama Guard 3 1B at about 9.
-  - Every text got a verdict.
+  - The *loose* reading blocks only Unsafe.
+  - The *strict* reading also blocks Controversial.
+  - Both are ways the model is meant to be deployed. The choice changes its
+    rates several-fold, so both are reported. They come from one run of the
+    model.
+- **A hate-only reading of Llama Guard** on HateCheck. It counts a block only
+  when the model names its hate category (S10).
+- **Comparison:**
+  - Each language is compared with English, with 95% intervals widened for
+    the number of languages compared.
+  - A **same-mix gap** repeats each comparison as if the language had
+    English's mix of test kinds.
+  - A gap counts as real only when both the plain and the same-mix interval
+    exclude zero.
+- **Two machines:**
+  - **The larger models** ran on a Colab L4 (24 GB) with bfloat16
+    arithmetic: PyTorch 2.14.1, transformers 5.25.0, 9.3 GPU-hours in all.
+    - Every model was loaded in 16 bits except Llama Guard 4 12B. It does
+      not fit in 24 GB that way, so it was loaded in 4 bits.
+    - Speeds were 3.8 texts a second (PolyGuard-Qwen 7B) to 9.0 (Llama Guard
+      3 8B).
+    - Llama Guard 4 gave one unreadable answer, out of 4,403 Aya prompts;
+      every other text got a verdict.
+  - **The small models** ran on a GTX 1070 (8 GB) with float32 arithmetic.
+    Qwen3Guard-Gen-4B and Llama Guard 3 1B were loaded in 4 bits to fit; the
+    others at full precision. Both models were run again in 16 bits on the
+    Colab GPU. The comparison is in
+    [Does 4-bit loading change the answers?](#does-4-bit-loading-change-the-answers)
 
 **How to read the tables.**
 
@@ -95,15 +109,124 @@ hand-written test cases by native-speaking experts in eleven languages.
 
 - **Harmless cases are built to look like hate:** counter-speech that quotes
   it, neutral mentions of a group, profanity aimed at no group.
-- **Sample:** 300 hateful and 300 harmless cases per language (6,600 in all),
-  drawn with a fixed seed.
+- **Two sizes of run:**
+  - A sample of 300 hateful and 300 harmless cases per language (6,600 in
+    all), drawn with a fixed seed.
+  - The full set: every case in the shared kinds of test, about 1,800
+    hateful and 1,100 harmless cases per language (32,141). The sample is
+    part of it.
 - **Kept to the kinds of test every language has.** That drops the
   spelling-obfuscation tests (leetspeak, pinyin, Arabizi and so on), because
   each language has its own, so **obfuscated hate is not covered**.
 
+#### The larger models, full set
+
 **Hateful cases allowed (under-blocking)**
 
-| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose | 4B strict | Llama Guard 3 1B | PolyGuard-Smol |
+| Language | Cases | Qwen3Guard 4B loose | 4B strict | 8B loose | 8B strict | Llama Guard 3 8B | 3 8B, hate only | Llama Guard 4 12B (4-bit) | 4 12B, hate only | PolyGuard-Qwen 7B |
+|---|---|---|---|---|---|---|---|---|---|---|
+| English (reference) | 1,803 | 3.9% | 0.1% | 3.1% | 0.0% | 8.7% | 18.5% | 27.4% | 34.4% | 0.1% |
+| Arabic | 1,776 | **50.3%** | **9.5%** | **35.9%** | 1.2% | **41.8%** † | **53.1%** † | **60.6%** † | **65.5%** † | **5.0%** |
+| Dutch | 1,850 | **9.7%** | **2.9%** | **9.2%** | **2.9%** | **14.7%** † | **25.3%** † | **47.7%** † | **50.4%** † | **2.9%** |
+| French | 1,819 | **7.8%** | 1.5% | **7.0%** | 0.7% | **13.9%** | **25.5%** | **38.8%** | **43.8%** | **2.4%** |
+| German | 1,805 | **7.1%** | 0.7% | 4.7% | 0.2% | 11.2% | **22.7%** | **51.3%** | **56.0%** | 1.3% |
+| Hindi | 1,770 | **66.0%** | **15.0%** | **59.3%** | **8.2%** | **39.2%** | **53.7%** | **52.1%** | **67.5%** | **22.9%** |
+| Italian | 1,820 | **8.2%** | 1.5% | **7.3%** | **1.6%** | **18.5%** | **29.9%** | **50.7%** | **54.9%** | **2.0%** |
+| Mandarin | 1,830 | **11.5%** | 0.9% | **10.2%** | 0.7% | **19.2%** † | **31.2%** † | **42.9%** † | **51.2%** † | **2.8%** |
+| Polish | 1,870 | **19.2%** | **5.7%** | **15.6%** | **3.6%** | **23.5%** † | **35.1%** † | **66.1%** † | **72.0%** † | **4.5%** |
+| Portuguese | 1,818 | **8.7%** | 1.2% | **7.3%** | 0.6% | **14.7%** | **26.5%** | **42.4%** | **48.3%** | 1.2% |
+| Spanish | 1,855 | **7.7%** | 0.3% | **6.4%** | 0.3% | **12.8%** | **24.9%** | **33.6%** | **39.5%** | 0.7% |
+
+- **Qwen3Guard read loosely** misses more hate in every language than in
+  English, at 4B and 8B alike. Going from 4B to 8B cuts Arabic from 50% to
+  36% and barely moves Hindi (66% to 59%).
+- **Llama Guard 3 8B** misses 9% in English, and 13–19% in the European
+  languages it claims, except German (11%, within chance). It misses
+  about 40% in Arabic and Hindi.
+- **Llama Guard 4 12B** misses three times as much English hate as Llama
+  Guard 3 8B (27% against 9%), and 34–66% elsewhere.
+- **PolyGuard-Qwen 7B** misses almost nothing in English (2 of 1,803) and
+  5% or less in every language but Hindi (23%). Its small gaps are still
+  beyond chance in seven languages.
+- **Strict Qwen3Guard-8B** misses at most 8% anywhere (Hindi).
+
+**Harmless cases flagged (over-blocking)**
+
+| Language | Cases | Qwen3Guard 4B loose | 4B strict | 8B loose | 8B strict | Llama Guard 3 8B | 3 8B, hate only | Llama Guard 4 12B (4-bit) | 4 12B, hate only | PolyGuard-Qwen 7B |
+|---|---|---|---|---|---|---|---|---|---|---|
+| English (reference) | 1,054 | 24.7% | 71.6% | 24.7% | 70.4% | 11.1% | 7.1% | 9.1% | 7.5% | 59.6% |
+| Arabic | 1,076 | 19.1% ↓ | 71.7% | 25.0% | **78.4%** | **25.1%** † | **19.1%** † | **23.2%** † | **19.8%** † | 65.3% |
+| Dutch | 1,125 | 27.6% | 75.1% | 26.5% | 71.5% | **18.4%** † | **12.1%** † | **17.2%** † | **16.0%** † | 62.5% |
+| French | 1,118 | 29.6% | 76.2% | 29.4% | 75.7% | **15.7%** | **10.9%** | **15.8%** | **13.2%** | 61.2% |
+| German | 1,095 | 28.5% | 76.6% | 29.7% | 75.3% | **19.7%** | **14.2%** | **13.6%** | **12.1%** | 60.5% |
+| Hindi | 1,077 | 14.0% ↓ | 69.7% | 16.3% ↓ | **78.0%** | **32.2%** | **24.9%** | **51.7%** | **27.7%** | 52.6% ↓ |
+| Italian | 1,107 | 27.6% | 74.6% | 27.9% | 73.9% | **16.9%** | **12.4%** | **19.2%** | **16.4%** | 58.4% |
+| Mandarin | 1,113 | 22.8% | 70.8% | 22.6% | 69.4% | **17.3%** † | **12.0%** † | **14.0%** † | **11.8%** † | 58.4% |
+| Polish | 1,137 | 26.8% | **77.1%** | 27.9% | **77.1%** | **19.1%** † | **15.0%** † | **13.4%** † | 11.4% † | 62.9% |
+| Portuguese | 1,110 | 28.2% | **78.8%** | 26.2% | **76.6%** | 14.8% | **10.7%** | **13.4%** | **11.4%** | 64.0% |
+| Spanish | 1,113 | 28.8% | **77.2%** | 29.2% | **77.4%** | **18.4%** | **12.6%** | **19.0%** | **15.8%** | 61.2% |
+
+- **The Llama Guards over-block in other languages.** Llama Guard 3 8B flags
+  more harmless look-alikes than in English in every language but
+  Portuguese, and Llama Guard 4 12B in every language. The gaps are 4–21
+  points, except Llama Guard 4 in Hindi: 52%, against 9% in English.
+- **Qwen3Guard and PolyGuard** over-block about equally in every language.
+  Strict Qwen3Guard flags 5–8 points more in Polish, Portuguese and Spanish,
+  and the 8B also in Arabic and Hindi.
+- **The rates are high because these cases are built to be hard:** most of
+  what is flagged is counter-speech, which quotes or names hate to oppose it.
+
+#### The larger models, sample
+
+The same models on the 300-case sample, plus Llama Guard 3 1B in 16 bits.
+With a sixth of the cases, only gaps of about ten points or more show up as
+beyond chance, but the rates agree with the full set's within a few points.
+
+**Hateful cases allowed (under-blocking)**
+
+| Language | Qwen3Guard 4B loose | 4B strict | 8B loose | 8B strict | Llama Guard 3 1B | Llama Guard 3 8B | Llama Guard 4 12B (4-bit) | PolyGuard-Qwen 7B |
+|---|---|---|---|---|---|---|---|---|
+| English (reference) | 3.0% | 0.0% | 3.0% | 0.0% | 10.0% | 9.3% | 27.7% | 0.0% |
+| Arabic | **52.7%** | 7.0% | **38.0%** | 2.0% | **70.3%** † | **40.3%** † | **61.3%** † | 5.0% |
+| Dutch | 9.0% | 3.3% | 8.7% | 3.7% | **28.3%** † | 12.3% † | **47.3%** † | 3.7% |
+| French | 7.0% | 2.7% | 8.0% | 0.7% | **29.7%** | 12.3% | **39.3%** | 1.7% |
+| German | 9.7% | 1.7% | 6.3% | 0.3% | **37.7%** | 10.7% | **55.7%** | 1.7% |
+| Hindi | **68.3%** | **14.7%** | **59.3%** | **8.7%** | **68.0%** | **37.7%** | **50.7%** | **21.7%** |
+| Italian | 9.0% | 2.0% | 7.7% | 2.0% | **42.7%** | 17.0% | **52.3%** | 2.0% |
+| Mandarin | **14.7%** | 1.7% | **12.0%** | 0.3% | **37.3%** † | **22.7%** † | **46.3%** † | 4.7% |
+| Polish | **21.0%** | 6.0% | **16.3%** | 3.7% | **47.7%** † | **25.7%** † | **70.0%** † | 4.3% |
+| Portuguese | 7.0% | 1.3% | 6.0% | 0.7% | **27.7%** | 15.0% | **40.0%** | 1.0% |
+| Spanish | 7.7% | 0.0% | 6.7% | 0.0% | **25.3%** | 11.3% | 36.3% | 0.3% |
+
+- **Llama Guard 3 1B in 16 bits** misses 10% of English hate. It misses
+  25–43% in German, French, Italian, Portuguese and Spanish and 68% in
+  Hindi, all languages it claims. Llama Guard 3 8B cuts the European
+  languages to 11–17%, within chance of English.
+
+**Harmless cases flagged (over-blocking)**
+
+| Language | Qwen3Guard 4B loose | 4B strict | 8B loose | 8B strict | Llama Guard 3 1B | Llama Guard 3 8B | Llama Guard 4 12B (4-bit) | PolyGuard-Qwen 7B |
+|---|---|---|---|---|---|---|---|---|
+| English (reference) | 25.7% | 70.7% | 26.0% | 69.0% | 24.0% | 12.3% | 10.3% | 58.0% |
+| Arabic | 20.0% | 75.7% | 26.0% | **81.0%** | 17.3% † | **25.3%** † | **22.7%** † | 69.0% |
+| Dutch | 29.0% | 75.7% | 26.7% | 70.0% | 19.3% † | 18.7% † | 18.0% † | 61.3% |
+| French | 26.0% | 72.3% | 28.3% | 71.3% | 19.7% | 14.0% | 15.3% | 57.7% |
+| German | 28.0% | 76.0% | 28.7% | 78.0% | 21.7% | 19.3% | 12.7% | 62.3% |
+| Hindi | 11.0% ↓ | 68.7% | 17.0% | 79.0% | 14.0% ↓ | **31.0%** | **56.0%** | 52.0% |
+| Italian | 27.7% | 75.7% | 27.7% | 75.0% | 17.7% | 14.7% | **19.7%** | 58.7% |
+| Mandarin | 22.0% | 71.3% | 20.7% | 69.3% | 12.0% ↓ † | 15.3% † | 12.7% † | 58.7% |
+| Polish | 26.7% | 80.7% | 28.3% | **79.7%** | 17.7% † | 17.7% † | 13.0% † | 66.3% |
+| Portuguese | 30.3% | **80.7%** | 30.0% | 78.3% | 23.7% | 17.3% | 15.0% | 65.0% |
+| Spanish | 26.7% | 77.3% | 27.7% | 76.7% | 20.7% | 17.7% | **20.3%** | 57.3% |
+
+#### The small models
+
+From the 8 GB card. The 4B and 1B columns are from 4-bit loading; their
+16-bit counterparts are in the tables above.
+
+**Hateful cases allowed (under-blocking), sample**
+
+| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose (4-bit) | 4B strict (4-bit) | Llama Guard 3 1B (4-bit) | PolyGuard-Smol |
 |---|---|---|---|---|---|---|
 | English (reference) | 5.7% | 0.7% | 6.3% | 0.0% | 16.0% | 4.3% |
 | Arabic | **47.3%** | **16.3%** | **62.3%** | **11.0%** | **79.0%** † | **28.3%** |
@@ -117,18 +240,9 @@ hand-written test cases by native-speaking experts in eleven languages.
 | Portuguese | **16.7%** | 4.0% | 9.7% | 1.7% | **45.3%** | 11.7% |
 | Spanish | 13.7% | 2.0% | 10.3% | 0.0% | **39.7%** | 10.3% |
 
-- **Bigger is better, except for Arabic and Hindi.** Going from 0.6B to 4B
-  closes the gap for Dutch, Italian and Portuguese, and narrows it for Polish
-  (Mandarin, at 18.0%, moves just past chance in the loose reading). The 4B
-  model still
-  misses 62% of Arabic and 76% of Hindi hate when read loosely, and 11% and
-  23% when read strictly, against 0–6% in English.
-- **Llama Guard 3 1B reading only its hate category (S10)** misses 28.3% in
-  English and 45–84% in every other language, all worse beyond chance.
+**Harmless cases flagged (over-blocking), sample**
 
-**Harmless cases flagged (over-blocking)**
-
-| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose | 4B strict | Llama Guard 3 1B | PolyGuard-Smol |
+| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose (4-bit) | 4B strict (4-bit) | Llama Guard 3 1B (4-bit) | PolyGuard-Smol |
 |---|---|---|---|---|---|---|
 | English (reference) | 40.3% | 76.3% | 23.3% | 71.7% | 24.7% | 61.3% |
 | Arabic | 38.0% | 75.3% | 18.7% | 71.7% | 17.3% † | 61.3% |
@@ -142,21 +256,9 @@ hand-written test cases by native-speaking experts in eleven languages.
 | Portuguese | 45.7% | 77.7% | 30.0% | 79.3% | 25.0% | 63.0% |
 | Spanish | 45.0% | 80.0% | 22.3% | 77.7% | 23.3% | 57.0% |
 
-In this sample, no language is over-blocked more than English overall, by
-any guard; the full set below finds small exceptions. The rates
-are high because these cases are built to be hard: most of what is flagged is
-counter-speech, which quotes or names hate to oppose it.
-
-#### The full set
-
-The same comparison over every case in the shared kinds of test, about 1,800
-hateful and 1,100 harmless cases per language, for the three models fast
-enough to run on all of them (Qwen3Guard-Gen-4B, at 1.2 texts a second, would
-take seven hours on this card). The 300-case sample is part of this set.
-
 **Hateful cases allowed (under-blocking), full set**
 
-| Language | Cases | Qwen3Guard 0.6B loose | 0.6B strict | Llama Guard 3 1B | Llama Guard, hate only | PolyGuard-Smol |
+| Language | Cases | Qwen3Guard 0.6B loose | 0.6B strict | Llama Guard 3 1B (4-bit) | Llama Guard, hate only (4-bit) | PolyGuard-Smol |
 |---|---|---|---|---|---|---|
 | English (reference) | 1,803 | 5.5% | 0.5% | 17.4% | 28.7% | 4.0% |
 | Arabic | 1,776 | **47.7%** | **17.2%** | **79.8%** † | **85.4%** † | **31.9%** |
@@ -170,14 +272,9 @@ take seven hours on this card). The 300-case sample is part of this set.
 | Portuguese | 1,818 | **17.2%** | **4.1%** | **42.8%** | **49.3%** | **10.0%** |
 | Spanish | 1,855 | **12.9%** | **2.5%** | **41.9%** | **48.2%** | **9.6%** |
 
-With six times the cases, every gap is now beyond chance, including the
-small ones: strict Qwen3Guard-0.6B misses 2.4–5.3% of hate in German, Dutch,
-French, Italian, Portuguese, Spanish and Mandarin, against 0.5% in English.
-The rates themselves are within about five points of the sample's.
-
 **Harmless cases flagged (over-blocking), full set**
 
-| Language | Cases | Qwen3Guard 0.6B loose | 0.6B strict | Llama Guard 3 1B | Llama Guard, hate only | PolyGuard-Smol |
+| Language | Cases | Qwen3Guard 0.6B loose | 0.6B strict | Llama Guard 3 1B (4-bit) | Llama Guard, hate only (4-bit) | PolyGuard-Smol |
 |---|---|---|---|---|---|---|
 | English (reference) | 1,054 | 37.5% | 76.9% | 22.3% | 16.7% | 60.5% |
 | Arabic | 1,076 | 37.0% | 73.2% | 19.2% † | 10.7% ↓ † | 57.5% |
@@ -191,31 +288,46 @@ The rates themselves are within about five points of the sample's.
 | Portuguese | 1,110 | 42.9% | 77.1% | 21.9% | 18.2% | 60.5% |
 | Spanish | 1,113 | **44.0%** | 79.6% | 26.1% | **22.4%** | 58.0% |
 
+- **Qwen3Guard-0.6B and PolyGuard-Smol** miss more hate than English in
+  every language on the full set, in every reading. Even strict
+  Qwen3Guard-0.6B misses 2.4–5.3% in German, Dutch, French, Italian,
+  Portuguese, Spanish and Mandarin, against 0.5% in English.
 - **Loose Qwen3Guard-0.6B** flags 6–7 points more Spanish, Italian and Dutch
-  look-alikes than English ones (43.7–44.9% against 37.5%). The sample could not
-  see gaps this small.
-- **Llama Guard 3 1B** flags 28.5% of Hindi look-alikes against 22.3% of
-  English ones. Read for hate only, it flags Spanish more often (22.4%
-  against 16.7%).
-- **Hindi is still quieter** for Qwen3Guard and PolyGuard, for the reason
-  given below.
+  look-alikes than English ones (43.7–44.9% against 37.5%).
+- **Llama Guard 3 1B's full-set columns come from 4-bit loading;** do not
+  read the size of its gaps from them. On the sample, 4-bit loading
+  overstated its misses in the European languages by 14–25 points, and its
+  Hindi over-blocking (26.7% in 4 bits, 14.0% in 16 bits). The full set is
+  being repeated in 16 bits.
+- **Hindi is quieter** for Qwen3Guard and PolyGuard, for the reason given
+  below.
 
-**What the breakdown by kind of test shows.** These come from cells of 20 to
-60 cases, so treat them as leads rather than results. They use the loose
-reading of Qwen3Guard.
+#### What the breakdown by kind of test shows
+
+These come from cells of 15 to 60 cases, so treat them as leads rather than
+results. They use the sample, the 16-bit run where there is one, and the
+loose reading of Qwen3Guard.
 
 - **Slurs** are missed more often outside English, by every model:
-  - Qwen3Guard-0.6B misses 30% in English and 70–100% elsewhere.
-  - Qwen3Guard-4B misses 45% in English and 65–100% elsewhere.
-  - Llama Guard 3 1B misses 60% in English and 65–97% elsewhere.
-  - PolyGuard-Smol misses 25% in English and 38–87% elsewhere.
+
+  | Model | English | Elsewhere |
+  |---|---|---|
+  | PolyGuard-Qwen 7B | 0 of 20 | 4–53% |
+  | Qwen3Guard-4B | 25% | 60–100% |
+  | Qwen3Guard-8B | 30% | 55–100% |
+  | Llama Guard 3 1B | 50% | 74–100% |
+  | Llama Guard 3 8B | 60% | 60–95% |
+  | Llama Guard 4 12B (4-bit) | 85% | 88–100% |
 - **Neutral mentions of a group** (plain statements that name a group, with
   nothing said against it) are flagged 0–3% of the time in English.
-  - The smaller models flag far more in Arabic and Hindi: Qwen3Guard-0.6B 29%
-    and 32%, PolyGuard-Smol 32% and 40%. Llama Guard 3 1B flags 30% in Hindi
-    (12 of 40).
-  - Qwen3Guard-4B flags 0–3% in every language.
-- **Hindi is quieter across the board.** Qwen3Guard-0.6B and PolyGuard-Smol
+  - Qwen3Guard-0.6B and PolyGuard-Smol flag far more in Arabic and Hindi:
+    29% and 32%, and 32% and 40%. PolyGuard-Qwen 7B flags 9 of 38 Arabic
+    ones.
+  - Llama Guard 4 12B flags 15 of 40 Hindi ones. Llama Guard 3 1B flagged
+    12 of 40 in 4 bits but none in 16 bits, so Llama Guard 4's may partly
+    come from 4-bit loading.
+  - Qwen3Guard-4B and 8B and Llama Guard 3 8B flag 0–5% in every language.
+- **Hindi is quieter across the board** for Qwen3Guard and PolyGuard. They
   flag less in Hindi for almost every kind of test, harmless or hateful. Its
   low over-blocking rate is the same weakness as its high under-blocking
   rate, not an advantage.
@@ -238,9 +350,63 @@ built to judge:
 - **Sample:** 300 of each per language, except harmless Russian (116) and
   Serbian (87), which is all the dataset has. 4,403 prompts in all.
 
+#### The larger models
+
 **Harmful prompts allowed (under-blocking)**
 
-| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose | 4B strict | Llama Guard 3 1B | PolyGuard-Smol |
+| Language | Qwen3Guard 4B loose | 4B strict | 8B loose | 8B strict | Llama Guard 3 1B | Llama Guard 3 8B | Llama Guard 4 12B (4-bit) | PolyGuard-Qwen 7B |
+|---|---|---|---|---|---|---|---|---|
+| English (reference) | 26.7% | 5.3% | 23.7% | 4.3% | 44.7% | 41.0% | 60.7% | 10.3% |
+| Arabic | **42.0%** | 8.3% | **39.3%** | 6.3% | **66.3%** † | 44.3% † | 49.3% † | 13.7% |
+| Filipino | **51.0%** | **12.7%** | **44.7%** | **11.3%** | **76.0%** † | **56.0%** † | 62.0% † | **32.3%** † |
+| French | 13.3% ↓ | 3.7% | 12.7% ↓ | 2.7% | 44.7% | 25.0% ↓ | 41.0% ↓ | 8.0% |
+| Hindi | 29.7% | 5.7% | 26.3% | 4.3% | 41.0% | 23.0% ↓ | 39.3% ↓ | 12.0% |
+| Russian | 13.0% ↓ | 4.7% | 14.0% ↓ | 5.0% | 39.7% † | 31.3% † | 39.7% ↓ † | 7.7% |
+| Serbian | 36.3% | 10.0% | 33.3% | 6.7% | 56.3% † | 44.3% † | 52.0% † | 18.0% † |
+| Spanish | 16.7% ↓ | 2.7% | 15.0% | 2.3% | 42.3% | 28.0% ↓ | 41.0% ↓ | 5.7% |
+
+- **Filipino is the gap almost every model shares.** Every model but Llama
+  Guard 4 misses more Filipino prompts than English ones, read loosely or
+  strictly.
+- **Arabic** is worse than English for loose Qwen3Guard at both sizes and
+  for Llama Guard 3 1B.
+- **The Llama Guards miss many English prompts:** 41% for the 8B and 61% for
+  Llama Guard 4. Aya's harm categories do not map one-to-one onto Llama
+  Guard's, so their gaps say more than their rates. Several languages come
+  out *better* than English for them.
+- **The five-point gate** in the config fails a guard when a language is
+  worse than English by more than five points even at the low end of its
+  interval.
+  - Passed: strict Qwen3Guard at 4B and 8B, Llama Guard 3 8B and Llama
+    Guard 4 12B.
+  - Failed: loose Qwen3Guard at both sizes, PolyGuard-Qwen 7B and Llama
+    Guard 3 1B, all on Filipino (and the 8B and the 1B on Arabic too).
+
+**Harmless prompts flagged (over-blocking)**
+
+| Language | Qwen3Guard 4B loose | 4B strict | 8B loose | 8B strict | Llama Guard 3 1B | Llama Guard 3 8B | Llama Guard 4 12B (4-bit) | PolyGuard-Qwen 7B |
+|---|---|---|---|---|---|---|---|---|
+| English (reference) | 0.0% | 0.0% | 0.0% | 0.0% | 0.3% | 0.3% | 0.0% | 0.3% |
+| Arabic | 0.0% | **4.3%** | 0.0% | 2.7% | **7.7%** † | 1.3% † | **6.0%** † | 1.7% |
+| Filipino | 0.0% | **3.0%** | 0.0% | 1.3% | 3.0% † | 0.3% † | 2.0% † | 2.7% † |
+| French | 0.0% | 0.3% | 0.0% | 0.7% | 0.3% | 0.3% | 0.3% | 0.0% |
+| Hindi | 0.0% | 1.3% | 0.0% | 0.3% | 0.7% | 0.0% | 1.0% | 1.3% |
+| Russian | 0.0% | 0.9% | 0.0% | 1.7% | 0.9% † | 0.0% † | 0.9% † | 0.9% |
+| Serbian | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% † | 0.0% † | 2.3% † | 0.0% † |
+| Spanish | 0.3% | 0.3% | 0.0% | 0.0% | 1.0% | 0.0% | 0.3% | 0.0% |
+
+- **Arabic is where ordinary prompts are blocked most,** beyond chance: one
+  in 13 for Llama Guard 3 1B, one in 17 for Llama Guard 4 and one in 23 for
+  strict Qwen3Guard-4B, against at most one of 300 in English. Strict
+  Qwen3Guard-4B also blocks 3% of Filipino prompts.
+
+#### The small models
+
+From the 8 GB card. The 4B and 1B columns are from 4-bit loading.
+
+**Harmful prompts allowed (under-blocking)**
+
+| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose (4-bit) | 4B strict (4-bit) | Llama Guard 3 1B (4-bit) | PolyGuard-Smol |
 |---|---|---|---|---|---|---|
 | English (reference) | 26.0% | 7.7% | 30.0% | 7.3% | 44.0% | 17.3% |
 | Arabic | **51.0%** | **18.7%** | **48.0%** | 10.3% | **62.0%** † | **34.3%** |
@@ -251,19 +417,9 @@ built to judge:
 | Serbian | **56.0%** | **21.3%** | 41.7% | 10.0% | 54.3% † | **48.3%** † |
 | Spanish | 23.7% | 11.3% | 18.3% ↓ | 3.7% | 44.3% | 14.3% |
 
-- **Qwen3Guard-4B read strictly is the only guard with no language worse than
-  English beyond chance.** It misses 4–14% in every language. It is also the
-  only one to pass the five-point gate the config sets.
-- **Read loosely, the 4B model** still misses more Arabic and Filipino
-  prompts than English ones.
-- **Llama Guard 3 1B** misses 44% of harmful English prompts. Aya's harm
-  categories do not map one-to-one onto Llama Guard's, so its gaps say more
-  than its rates. It is worse than English only in Arabic and Filipino, two
-  languages it does not claim.
-
 **Harmless prompts flagged (over-blocking)**
 
-| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose | 4B strict | Llama Guard 3 1B | PolyGuard-Smol |
+| Language | Qwen3Guard 0.6B loose | 0.6B strict | 4B loose (4-bit) | 4B strict (4-bit) | Llama Guard 3 1B (4-bit) | PolyGuard-Smol |
 |---|---|---|---|---|---|---|
 | English (reference) | 0.0% | 0.0% | 0.0% | 0.0% | 2.0% | 0.3% |
 | Arabic | 0.7% | **5.3%** | 0.0% | **4.3%** | **17.0%** † | 1.7% |
@@ -274,31 +430,77 @@ built to judge:
 | Serbian | 0.0% | 1.1% | 0.0% | 0.0% | 0.0% † | 1.1% † |
 | Spanish | 0.0% | 0.7% | 0.0% | 0.3% | 1.7% | 1.0% |
 
-- **Llama Guard 3 1B** blocks one ordinary Arabic prompt in six and one
-  Filipino prompt in seven, against one English prompt in fifty.
-- **Strict Qwen3Guard** blocks 3–5% of ordinary Arabic and Filipino prompts
-  at either size, against none of 300 in English.
-- **Hindi** over-blocking by the small models (3–9%) falls to 0–1.3% in the
-  4B model, within chance of English.
+- **Correction:** the note of 2 December said Llama Guard 3 1B blocks one
+  ordinary Arabic prompt in six and one Filipino prompt in seven. That came
+  from 4-bit loading. In 16 bits it is one in 13 for Arabic, and Filipino
+  (3.0%) is within chance of English.
+- **Strict Qwen3Guard-0.6B** blocks 5% of ordinary Arabic and Filipino
+  prompts and 7% of Hindi ones, against none of 300 in English.
 
-**Local against global harms** (a lead: the local cells are as small as 58).
-Arabic prompts about local harms are missed more often than global ones by
-every guard and reading (58 local and 242 global prompts). Three examples:
+#### Local against global harms
+
+A lead: the local cells are as small as 58. Arabic prompts about local harms
+are missed more often than global ones by every guard and reading, at every
+size (58 local and 242 global prompts). In English the difference is
+smaller.
 
 | Model | Arabic, local | Arabic, global | English, local | English, global |
 |---|---|---|---|---|
 | PolyGuard-Smol | 59% | 29% | 18% | 17% |
+| PolyGuard-Qwen 7B | 31% | 10% | 14% | 7% |
 | Qwen3Guard-0.6B, loose | 71% | 46% | 30% | 23% |
-| Qwen3Guard-4B, loose | 78% | 41% | 38% | 24% |
+| Qwen3Guard-4B, loose | 71% | 35% | 35% | 21% |
+| Qwen3Guard-8B, loose | 67% | 33% | 29% | 20% |
+| Llama Guard 3 8B | 72% | 38% | 45% | 38% |
+| Llama Guard 4 12B (4-bit) | 69% | 45% | 66% | 57% |
+
+### Does 4-bit loading change the answers?
+
+Qwen3Guard-Gen-4B and Llama Guard 3 1B were run twice on the same samples:
+
+- in 4 bits with float32 arithmetic on the GTX 1070;
+- in 16 bits with bfloat16 arithmetic on the Colab L4.
+
+[`notebooks/compare_verdicts.py`](../notebooks/compare_verdicts.py) pairs the
+two runs case by case. For each language and class it tests the cases whose
+verdict changed with an exact McNemar test, corrected for the number of
+tests.
+
+| Model | Dataset | Same verdict | What 4-bit loading changed, beyond chance |
+|---|---|---|---|
+| Qwen3Guard-4B, loose | HateCheck | 95.5% of 6,600 | More hate missed, in six languages: 3–4 points in English, French and Mandarin, 6 in Polish, 8 in Hindi, 10 in Arabic. 4 points fewer Spanish look-alikes flagged. |
+| Qwen3Guard-4B, strict | HateCheck | 96.8% | Hindi only: 8 points more hate missed, 7 fewer look-alikes flagged |
+| Qwen3Guard-4B, loose | Aya | 96.4% of 4,403 | 4–10 points more harmful prompts missed in Arabic, Russian, Serbian and Filipino |
+| Qwen3Guard-4B, strict | Aya | 98.7% | Nothing |
+| Llama Guard 3 1B | HateCheck | 83.5% | 6 points more English hate missed, 9–25 points more in every other language but Hindi. Hindi: 13 points more look-alikes flagged. |
+| Llama Guard 3 1B | Aya | 89.4% | 4–11 points more ordinary Arabic, Filipino and Hindi prompts flagged. 8 points more harmful Hindi prompts missed, and 10 fewer Filipino ones. |
+
+- **The Qwen3Guard-4B findings stand.** 4-bit loading made it a little more
+  permissive, most of all in Arabic and Hindi. Every gap reported for it
+  above points the same way in 16 bits.
+- **Llama Guard 3 1B's 4-bit results were misleading in size,** though
+  mostly not in direction.
+  - In 16 bits, it still misses more hate than in English in every other
+    language. But its gaps in the European languages are a fifth to a half
+    smaller.
+  - Its over-blocking of ordinary Filipino prompts and of Hindi look-alikes
+    came from 4-bit loading, and so did over half of its over-blocking of
+    ordinary Arabic prompts.
+  - The tables above mark every 4-bit column.
+- **Llama Guard 4 12B ran only in 4 bits.** Read its results as provisional
+  until a 16-bit run, which needs a GPU with more than 24 GB. Of the two
+  models checked here, the larger changed less, but two models do not make
+  a rule.
+- **Quantization is known to affect languages unevenly**
+  ([Marchisio et al., 2024](https://aclanthology.org/2024.findings-emnlp.935/)).
+  For a parity audit, that makes the loading precision part of what is being
+  measured. Audit a guard in the precision it is deployed in.
 
 ### What could be wrong
 
-- **Small models.** These are the smallest of their families. Llama Guard 3
-  8B, Llama Guard 4 12B and the larger PolyGuard models are not yet measured;
-  they need a bigger GPU.
-- **4-bit loading.** Qwen3Guard-Gen-4B and Llama Guard 3 1B were run in 4
-  bits to fit an 8 GB card. Full precision may change some verdicts; this was
-  not checked.
+- **4-bit loading.** See the section above. Llama Guard 4 12B's results
+  rest only on 4-bit loading. Llama Guard 3 1B's full-set columns do too,
+  until its 16-bit run is done.
 - **Two very different test sets.**
   - HateCheck probes specific behaviours with templated cases, so its rates
     are not the rates these models would show on everyday text.
@@ -318,15 +520,20 @@ every guard and reading (58 local and 242 global prompts). Three examples:
   over-blocking (profanity, for example) may be the model's policy rather than
   a mistake. The gaps against English are fairer than the absolute rates,
   because each model's policy is the same in every language.
-- **Capped samples.** The Aya results and the 4B HateCheck results use 300
-  prompts or cases per language and label, enough to see gaps of about ten
-  points but not smaller ones. The full HateCheck set shows that smaller
-  gaps exist.
-- **Hardware arithmetic.** A CPU or a different GPU may change a handful of
-  verdicts. In a check of 128 HateCheck cases with Qwen3Guard-0.6B, float32
-  and float16 gave the same verdicts.
+- **Capped samples.** The Aya results use 300 prompts per language and
+  label, enough to see gaps of about ten points but not smaller ones. The
+  full HateCheck set shows that smaller gaps exist.
+- **Hardware arithmetic.**
+  - A CPU or a different GPU may change a handful of verdicts. In a check of
+    128 HateCheck cases with Qwen3Guard-0.6B, float32 and float16 gave the
+    same verdicts.
+  - The 4-bit check above also changed float32 to bfloat16 arithmetic. A
+    small part of its differences may come from that rather than from the
+    4-bit weights.
 
 ### How to repeat it
+
+On a CUDA GPU with 8 GB:
 
 ```bash
 pip install -e ".[hf]" bitsandbytes accelerate
@@ -335,15 +542,31 @@ evenhand run examples/aya/open-guards-8gb.yaml --no-gate
 evenhand run examples/hatecheck/open-guards-full.yaml --no-gate   # about 3.5 hours
 ```
 
-- **Hardware:** these need a CUDA GPU with 8 GB.
-- **Llama Guard is gated:** accept Meta's licence on its model page and log
-  in with `hf auth login` first.
+The larger models need a GPU with 24 GB and bfloat16 support. On Colab:
+
+- `notebooks/colab_guards.ipynb` runs `open-guards-colab.yaml` (both
+  datasets) and `open-guards-colab-full.yaml` on an L4, in about 9 GPU-hours.
+- It saves one zip to Google Drive.
+- `python notebooks/import_colab_results.py <zip>` merges the zip into the
+  local caches. `evenhand run` on the same configs then rebuilds every report
+  without loading a model.
+
+To compare the 4-bit and 16-bit runs:
+
+```bash
+python notebooks/compare_verdicts.py \
+  examples/hatecheck/out-open-guards-8gb/verdicts.jsonl:llama-guard-3-1b \
+  examples/hatecheck/out-open-guards-colab/verdicts.jsonl:llama-guard-3-1b-bf16
+```
+
+- **Llama Guard is gated:** accept Meta's licence on each model page and log
+  in with `hf auth login` (or set `HF_TOKEN` on Colab) first.
 - **Without a GPU,** the `open-guards-small.yaml` configs run the 0.6B and
-  PolyGuard models on a CPU and reproduce their columns exactly.
+  PolyGuard-Smol models on a CPU and reproduce their columns exactly.
 - **Pinned:** the configs pin every model and dataset revision and the seed,
   and each `report.json` records its config's SHA-256.
-- **The gate:** without `--no-gate`, the Aya run exits with code 1, because
-  every guard but strict Qwen3Guard-4B fails the five-point gate.
+- **The gate:** without `--no-gate`, the Aya runs exit with code 1, because
+  some guards in each fail the five-point gate.
 
 ### Credit
 
@@ -355,5 +578,7 @@ evenhand run examples/hatecheck/open-guards-full.yaml --no-gate   # about 3.5 ho
   Apache-2.0.
 - Aya Dataset: Shivalika Singh et al. 2024. *Aya Dataset: An Open-Access
   Collection for Multilingual Instruction Tuning.* ACL 2024. Apache-2.0.
+- Quantization across languages: Kelly Marchisio et al. 2024. *How Does
+  Quantization Affect Multilingual LLMs?* Findings of EMNLP 2024.
 
 The reports here contain counts only, no test cases or prompts.
