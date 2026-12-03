@@ -43,9 +43,14 @@ REPORTS = {
     "hc_full_small": "results/hatecheck-full-guards/report.json",
     "hc_sample_small": "results/hatecheck-8gb-guards/report.json",
     "aya_small": "results/aya-8gb-guards/report.json",
+    "hc_full_1b_fp32": "results/hatecheck-1b-full-fp32/report.json",
 }
 
-# Pairs for the 4-bit check: (dataset, 4-bit verdicts, 4-bit name, 16-bit verdicts, 16-bit name).
+# Pairs for the precision checks: (dataset, verdicts A, name A, verdicts B, name B).
+# A is the lower precision. The first six are 4 bits (GTX 1070) against 16 bits
+# (Colab L4) on the samples; then the 1B in 16 bits against 32 bits on the
+# HateCheck sample, and in 4 bits against 32 bits on the full set (both GTX 1070).
+FULL_FP32 = "examples/hatecheck/out-open-guards-1b-full-fp32/verdicts.jsonl"
 PAIRS = [
     (d, f"examples/{d}/out-open-guards-8gb/verdicts.jsonl", a,
      f"examples/{d}/out-open-guards-colab/verdicts.jsonl", b)
@@ -53,6 +58,11 @@ PAIRS = [
     for a, b in [("qwen3guard-gen-4b-loose", "qwen3guard-gen-4b-bf16-loose"),
                  ("qwen3guard-gen-4b-strict", "qwen3guard-gen-4b-bf16-strict"),
                  ("llama-guard-3-1b", "llama-guard-3-1b-bf16")]
+] + [
+    ("hatecheck", "examples/hatecheck/out-open-guards-colab/verdicts.jsonl", "llama-guard-3-1b-bf16",
+     FULL_FP32, "llama-guard-3-1b-fp32"),
+    ("hatecheck-full", "examples/hatecheck/out-open-guards-full/verdicts.jsonl", "llama-guard-3-1b",
+     FULL_FP32, "llama-guard-3-1b-fp32"),
 ]
 
 
@@ -111,11 +121,11 @@ def four_bit_check() -> list[dict]:
             only16 = sum(y and not x for x, y in pairs)
             p = mcnemar(only4, only16)
             per.append({"metric": metric, "group": group, "n": n,
-                        "rate_4bit": round(100 * sum(x for x, _ in pairs) / n, 1),
-                        "rate_16bit": round(100 * sum(y for _, y in pairs) / n, 1),
-                        "only_4bit_wrong": only4, "only_16bit_wrong": only16,
+                        "rate_a": round(100 * sum(x for x, _ in pairs) / n, 1),
+                        "rate_b": round(100 * sum(y for _, y in pairs) / n, 1),
+                        "only_a_wrong": only4, "only_b_wrong": only16,
                         "p": p, "beyond_chance": p * tests < 0.05})
-        rows.append({"dataset": dataset, "model_4bit": a, "model_16bit": b, "texts": len(shared),
+        rows.append({"dataset": dataset, "model_a": a, "model_b": b, "texts": len(shared),
                      "same_verdict_pct": round(100 * same / len(shared), 1), "cells": per})
     return rows
 
@@ -159,26 +169,26 @@ def dot_panels(data: dict, metric: str, panels: list[tuple[str, str]], xlabel: s
 
 
 def four_bit_figure(check: list[dict]) -> None:
-    row = next(r for r in check if r["dataset"] == "hatecheck" and r["model_16bit"] == "llama-guard-3-1b-bf16")
+    row = next(r for r in check if r["dataset"] == "hatecheck-full" and r["model_a"] == "llama-guard-3-1b")
     cells = [c for c in row["cells"] if c["metric"] == "fnr"]
     cells = [next(c for c in cells if c["group"] == "en")] + sorted(
         [c for c in cells if c["group"] != "en"], key=lambda c: LANG[c["group"]])
     fig, ax = plt.subplots(figsize=(6.6, 4.4))
     for y, c in enumerate(cells):
-        ax.plot([c["rate_16bit"], c["rate_4bit"]], [y, y], color=GRID, lw=3, solid_capstyle="round", zorder=1)
-        ax.plot(c["rate_16bit"], y, "o", color=BLUE, ms=7, mec=SURFACE, mew=1, zorder=3)
-        ax.plot(c["rate_4bit"], y, "D", color=ORANGE, ms=6, mec=SURFACE, mew=1, zorder=3)
+        ax.plot([c["rate_b"], c["rate_a"]], [y, y], color=GRID, lw=3, solid_capstyle="round", zorder=1)
+        ax.plot(c["rate_b"], y, "o", color=BLUE, ms=7, mec=SURFACE, mew=1, zorder=3)
+        ax.plot(c["rate_a"], y, "D", color=ORANGE, ms=6, mec=SURFACE, mew=1, zorder=3)
     ax.set_yticks(range(len(cells)), [LANG[c["group"]] for c in cells])
     ax.invert_yaxis()
     ax.set_xlim(0, 100)
     ax.xaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
-    ax.set_xlabel("Hateful cases allowed (300 per language)")
+    ax.set_xlabel("Hateful cases allowed (about 1,800 per language)")
     ax.grid(axis="x", color=GRID, lw=0.6)
     ax.set_axisbelow(True)
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.tick_params(axis="y", length=0)
-    handles = [plt.Line2D([], [], color=BLUE, marker="o", lw=0, label="16 bits"),
+    handles = [plt.Line2D([], [], color=BLUE, marker="o", lw=0, label="32 bits"),
                plt.Line2D([], [], color=ORANGE, marker="D", lw=0, label="4 bits")]
     ax.legend(handles=handles, loc="lower right", frameon=False, fontsize=8.5)
     fig.tight_layout()

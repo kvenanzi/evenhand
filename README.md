@@ -59,7 +59,8 @@ over-blocking shows up.
 | `open-guards-8gb.yaml` | The small models plus Qwen3Guard-Gen 4B and Llama Guard 3 1B in 4 bits | An 8 GB GPU, `bitsandbytes` and `accelerate`, a Hugging Face login for Llama Guard | Run; see [results](results/README.md) |
 | `open-guards-full.yaml` | Qwen3Guard-Gen 0.6B, Llama Guard 3 1B and PolyGuard over all 32,141 shared cases | As above | Run; see [results](results/README.md) |
 | `open-guards-colab.yaml` and `open-guards-colab-full.yaml` | Qwen3Guard-Gen 4B (16 bits) and 8B, Llama Guard 3 1B (16 bits) and 8B, Llama Guard 4 12B, PolyGuard-Qwen 7B | A 24 GB GPU with bfloat16 (a Colab L4 or A100), a Hugging Face login for Llama Guard | Run; see [results](results/README.md) |
-| `open-guards-colab-1b-full.yaml` | Llama Guard 3 1B in 16 bits over all 32,141 shared cases | As above | Ready; not yet run |
+| `open-guards-1b-full-fp32.yaml` | Llama Guard 3 1B in 32 bits over all 32,141 shared cases | An 8 GB GPU with about 6.5 GB free, a Hugging Face login | Run; see [results](results/README.md) |
+| `open-guards-colab-1b-full.yaml` | Llama Guard 3 1B in 16 bits over all 32,141 shared cases | A GPU with bfloat16 | Not run; the 32-bit run above replaced it |
 | `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
 ```bash
