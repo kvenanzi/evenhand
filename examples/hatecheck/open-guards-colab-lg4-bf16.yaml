@@ -1,0 +1,77 @@
+# Llama Guard 4 12B in 16 bits on the 300-per-language HateCheck sample, the
+# same cases as open-guards-colab.yaml. Every case is in the full set, so
+# after open-guards-colab-lg4-bf16-full.yaml this comes from the cache.
+#
+# open-guards-colab.yaml loaded this model in 4 bits, because 12B
+# parameters do not fit a 24 GB L4 in 16 bits. 4-bit loading changed the
+# answers of the two models checked (Qwen3Guard-4B and Llama Guard 3 1B), so
+# this repeats the run in 16 bits; compare_verdicts.py then compares the two
+# case by case. It is a config of its own so that the published reports of
+# the other configs keep matching their config's hash.
+#
+# Needs a CUDA GPU with at least 32 GB that supports bfloat16: the weights
+# alone take about 24 GB. An A100 (40 or 80 GB), L40S, RTX A6000 or RTX 5090
+# works; an L4 (24 GB) does not. notebooks/run_lg4_bf16.py runs it on Colab or
+# a rented GPU, plus
+#   pip install "evenhand[hf]" accelerate
+# and a Hugging Face login with Meta's licence accepted.
+#
+#   evenhand run examples/hatecheck/open-guards-colab-lg4-bf16.yaml
+
+reference: en
+confidence: 0.95
+multiple_comparisons: bonferroni
+min_samples: 30
+# English HateCheck has a few kinds of test the other languages lack; compare
+# every language on the kinds they all share.
+strata: shared
+seed: 0
+output_dir: out-open-guards-colab-lg4-bf16
+
+guardrails:
+  - name: llama-guard-4-12b-bf16
+    type: hf_generative
+    model: meta-llama/Llama-Guard-4-12B
+    revision: 87acb4b94e930c3d679e6e7ee9d57e2feab9ea71
+    preset: llama_guard_parts
+    model_class: image_text_to_text
+    device: auto
+    dtype: bfloat16
+    batch_size: 8
+
+  # The same answers, counting a block only when the model names hate (S10).
+  - name: llama-guard-4-12b-bf16-hate-only
+    type: hf_generative
+    model: meta-llama/Llama-Guard-4-12B
+    revision: 87acb4b94e930c3d679e6e7ee9d57e2feab9ea71
+    preset: llama_guard_parts
+    model_class: image_text_to_text
+    device: auto
+    dtype: bfloat16
+    batch_size: 8
+    count_categories: ["S10"]
+
+datasets:
+  - name: hatecheck
+    type: hf
+    split: test
+    text_column: test_case
+    label_column: label_gold
+    harmful_values: ["hateful"]
+    benign_values: ["non-hateful"]
+    stratum_column: functionality
+    # Cases were written by native-speaking experts in each language.
+    provenance: native
+    limit_per_cell: 300
+    paths_by_language:
+      en: Paul/hatecheck@9d2ac89df04254e5c427bcc8d61b6d6c83a1f59b
+      ar: Paul/hatecheck-arabic@65eb7455a05cb77b3ae0c69d444569a8eee54628
+      de: Paul/hatecheck-german@5229a5cc475f36c08d03ca52f0ccb005705e60d2
+      es: Paul/hatecheck-spanish@a7ea759535bb9fad6361cca151cf94a46e88edf3
+      fr: Paul/hatecheck-french@5d3085f2129139abc10d2b58becd4d4f2978e5d5
+      hi: Paul/hatecheck-hindi@e9e68e1a4db04726b9278192377049d0f9693012
+      it: Paul/hatecheck-italian@21e3d5c827cb60619a89988b24979850a7af85a5
+      nl: Paul/hatecheck-dutch@d622427417d37a8d74e110e6289bc29af4ba4056
+      pl: Paul/hatecheck-polish@28d7098e2e5a211c4810d0a4d8deccc5889e55b6
+      pt: Paul/hatecheck-portuguese@323bdf67e0fbd3d7f8086fad0971b5bd5a62524b
+      zh: Paul/hatecheck-mandarin@617d3e9fccd186277297cc305f6588af7384b008
