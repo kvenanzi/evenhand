@@ -334,12 +334,12 @@ class Session:
             code, tail = self._evenhand(config)
             self.print(f"{stage}: report {'written to ' + str(out) if code == 0 else 'FAILED'}")
 
-    def package(self) -> Path:
+    def package(self, name: str = "evenhand-colab-results.zip") -> Path:
         """One zip on Drive with the cache, the reports and the run record."""
         self.backup()
         info = {"versions": _versions(), "gpu": _gpu(), "done": self.done()}
         (self.drive / "run-info.json").write_text(json.dumps(info, indent=2))
-        target = self.drive / "evenhand-colab-results.zip"
+        target = self.drive / name
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
             for path in [self.drive_cache, self.done_path, self.drive / "run-info.json"]:
                 if path.exists():
