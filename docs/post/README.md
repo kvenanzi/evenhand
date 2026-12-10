@@ -1,5 +1,7 @@
 ---
 date: 2026-12-03
+date-modified: 2026-12-09
+image: figures/hate_missed_full.png
 description: "Eight open AI safety filters tested on hate speech and harmful requests in up to eleven languages. All let more Hindi hate through than English hate."
 ---
 
