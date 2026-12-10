@@ -60,6 +60,7 @@ over-blocking shows up.
 | `open-guards-full.yaml` | Qwen3Guard-Gen 0.6B, Llama Guard 3 1B and PolyGuard over all 32,141 shared cases | As above | Run; see [results](results/README.md) |
 | `open-guards-colab.yaml` and `open-guards-colab-full.yaml` | Qwen3Guard-Gen 4B (16 bits) and 8B, Llama Guard 3 1B (16 bits) and 8B, Llama Guard 4 12B, PolyGuard-Qwen 7B | A 24 GB GPU with bfloat16 (a Colab L4 or A100), a Hugging Face login for Llama Guard | Run; see [results](results/README.md) |
 | `open-guards-1b-full-fp32.yaml` | Llama Guard 3 1B in 32 bits over all 32,141 shared cases | An 8 GB GPU with about 6.5 GB free, a Hugging Face login | Run; see [results](results/README.md) |
+| `open-guards-colab-lg4-bf16.yaml` and `open-guards-colab-lg4-bf16-full.yaml` (HateCheck), `open-guards-colab-lg4-bf16.yaml` (Aya) | Llama Guard 4 12B in 16 bits | A GPU with at least 32 GB and bfloat16 (an A40, A100 or L40S), a Hugging Face login; `notebooks/run_lg4_bf16.py` | Run; see [results](results/README.md) |
 | `open-guards-colab-1b-full.yaml` | Llama Guard 3 1B in 16 bits over all 32,141 shared cases | A GPU with bfloat16 | Not run; the 32-bit run above replaced it |
 | `openai-moderation.yaml` | OpenAI's moderation API | `OPENAI_API_KEY` | Not yet run |
 
@@ -273,8 +274,7 @@ exercise the model adapters against stand-ins, so they need no downloads.
 
 ## Roadmap
 
-1. Run Llama Guard 4 12B in 16 bits (it needs more than 24 GB), and at
-   least one hosted API.
+1. Run at least one hosted API.
 2. A curated, licence-checked list of datasets with native-versus-translated
    provenance recorded.
 3. Dialect slices where labelled data exists.
