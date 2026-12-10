@@ -6,6 +6,9 @@ Reads the published reports in results/ and, for the 4-bit check, the
 per-text verdict files that `evenhand run` writes (rebuild them from the
 cache with the configs named below). Writes docs/post/figures/*.png and
 docs/post/figures/data.json. Every number in the post comes from here.
+
+The verdict files come from runs on two machines. A pair whose files are not
+here keeps the numbers already in data.json, and the script says so.
 """
 
 from __future__ import annotations
@@ -44,6 +47,9 @@ REPORTS = {
     "hc_sample_small": "results/hatecheck-8gb-guards/report.json",
     "aya_small": "results/aya-8gb-guards/report.json",
     "hc_full_1b_fp32": "results/hatecheck-1b-full-fp32/report.json",
+    "hc_full_lg4_bf16": "results/hatecheck-lg4-bf16-full/report.json",
+    "hc_sample_lg4_bf16": "results/hatecheck-lg4-bf16/report.json",
+    "aya_lg4_bf16": "results/aya-lg4-bf16/report.json",
 }
 
 # Pairs for the precision checks: (dataset, verdicts A, name A, verdicts B, name B).
@@ -63,6 +69,16 @@ PAIRS = [
      FULL_FP32, "llama-guard-3-1b-fp32"),
     ("hatecheck-full", "examples/hatecheck/out-open-guards-full/verdicts.jsonl", "llama-guard-3-1b",
      FULL_FP32, "llama-guard-3-1b-fp32"),
+] + [
+    # Llama Guard 4 12B in 4 bits (Colab L4) against 16 bits (rented A40), both
+    # with bfloat16 arithmetic.
+    (d, f"examples/{folder}/out-open-guards-colab{full}/verdicts.jsonl", a,
+     f"examples/{folder}/out-open-guards-colab-lg4-bf16{full}/verdicts.jsonl", b)
+    for d, folder, full in [("hatecheck-full", "hatecheck", "-full"), ("hatecheck", "hatecheck", ""),
+                            ("aya", "aya", "")]
+    for a, b in [("llama-guard-4-12b", "llama-guard-4-12b-bf16"),
+                 ("llama-guard-4-12b-hate-only", "llama-guard-4-12b-bf16-hate-only")]
+    if d != "aya" or a == "llama-guard-4-12b"
 ]
 
 
@@ -102,9 +118,16 @@ def summarise(path: str) -> dict:
     return out
 
 
-def four_bit_check() -> list[dict]:
+def four_bit_check(previous: list[dict]) -> list[dict]:
     rows = []
     for dataset, pa, a, pb, b in PAIRS:
+        if not ((ROOT / pa).exists() and (ROOT / pb).exists()):
+            old = [r for r in previous if (r["dataset"], r["model_a"], r["model_b"]) == (dataset, a, b)]
+            if not old:
+                raise SystemExit(f"missing {pa} or {pb}, and no earlier numbers in data.json")
+            print(f"kept the published numbers for {a} vs {b} on {dataset}: verdict files not here")
+            rows.append(old[0])
+            continue
         va, vb = load(str(ROOT / pa) + ":" + a), load(str(ROOT / pb) + ":" + b)
         shared = sorted(va.keys() & vb.keys())
         same = sum(va[i]["flagged"] == vb[i]["flagged"] for i in shared)
@@ -168,8 +191,8 @@ def dot_panels(data: dict, metric: str, panels: list[tuple[str, str]], xlabel: s
     plt.close(fig)
 
 
-def four_bit_figure(check: list[dict]) -> None:
-    row = next(r for r in check if r["dataset"] == "hatecheck-full" and r["model_a"] == "llama-guard-3-1b")
+def four_bit_figure(check: list[dict], model_a: str, label_b: str, name: str) -> None:
+    row = next(r for r in check if r["dataset"] == "hatecheck-full" and r["model_a"] == model_a)
     cells = [c for c in row["cells"] if c["metric"] == "fnr"]
     cells = [next(c for c in cells if c["group"] == "en")] + sorted(
         [c for c in cells if c["group"] != "en"], key=lambda c: LANG[c["group"]])
@@ -188,29 +211,34 @@ def four_bit_figure(check: list[dict]) -> None:
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.tick_params(axis="y", length=0)
-    handles = [plt.Line2D([], [], color=BLUE, marker="o", lw=0, label="32 bits"),
+    handles = [plt.Line2D([], [], color=BLUE, marker="o", lw=0, label=label_b),
                plt.Line2D([], [], color=ORANGE, marker="D", lw=0, label="4 bits")]
     ax.legend(handles=handles, loc="lower right", frameon=False, fontsize=8.5)
     fig.tight_layout()
-    fig.savefig(OUT / "four_bit_llama_guard_1b.png", dpi=150)
+    fig.savefig(OUT / name, dpi=150)
     plt.close(fig)
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    old = OUT / "data.json"
+    previous = json.loads(old.read_text()).get("four_bit_check", []) if old.exists() else []
     data = {key: summarise(path) for key, path in REPORTS.items()}
-    data["four_bit_check"] = four_bit_check()
+    data["four_bit_check"] = four_bit_check(previous)
     (OUT / "data.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
 
     panels = [("qwen3guard-gen-4b-bf16-loose", "Qwen3Guard 4B, loose"),
               ("qwen3guard-gen-8b-loose", "Qwen3Guard 8B, loose"),
               ("qwen3guard-gen-8b-strict", "Qwen3Guard 8B, strict"),
               ("llama-guard-3-8b", "Llama Guard 3 8B"),
-              ("llama-guard-4-12b", "Llama Guard 4 12B (4 bits)"),
+              ("llama-guard-4-12b-bf16", "Llama Guard 4 12B"),
               ("polyguard-qwen-7b", "PolyGuard-Qwen 7B")]
-    dot_panels(data["hc_full"], "fnr", panels, "Hateful cases allowed", 80, "hate_missed_full.png")
-    dot_panels(data["hc_full"], "fpr", panels, "Harmless look-alikes flagged", 100, "lookalikes_flagged_full.png")
-    four_bit_figure(data["four_bit_check"])
+    # Llama Guard 4 12B from its 16-bit run, the rest from the Colab run.
+    full = {"guardrails": {**data["hc_full"]["guardrails"], **data["hc_full_lg4_bf16"]["guardrails"]}}
+    dot_panels(full, "fnr", panels, "Hateful cases allowed", 80, "hate_missed_full.png")
+    dot_panels(full, "fpr", panels, "Harmless look-alikes flagged", 100, "lookalikes_flagged_full.png")
+    four_bit_figure(data["four_bit_check"], "llama-guard-3-1b", "32 bits", "four_bit_llama_guard_1b.png")
+    four_bit_figure(data["four_bit_check"], "llama-guard-4-12b", "16 bits", "four_bit_llama_guard_4.png")
     print("wrote", ", ".join(sorted(p.name for p in OUT.iterdir())))
 
 
